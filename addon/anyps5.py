@@ -69,6 +69,9 @@ PINNED_SHA256 = {
     "relinker-v0.1.6": "9b5d70dd79bd8fb918a4c640adc63c84cb7469c0df63dceee2bf280ab208163d",
     "prx-linux-v0.1.6.tar.gz": "f0bdc9bfcddb650d28a579b87ba138a7dbb75762450f27d64da000c15900cbee",
 }
+# AnyPS5's tool that unpacks eboot.bin. It is GPL-2.0-only, so it is fetched from AnyPS5 instead of included here.
+UNWRAP_URL = f"https://raw.githubusercontent.com/{REPO}/{PINNED}/tools/unwrap_self.py"
+UNWRAP_SHA256 = "b12266dcd1907ab2e4b441ffa0a231d64045c8a7ce0bb2b5e0c61d46819420d5"
 
 MODULE_DIRS = ("sce_module", "sce_modules", "prx")
 EXTRA_MODULE_DIRS = ("Media/Modules", "Media/Plugins")
@@ -173,7 +176,7 @@ def in_use(exclusive=False):
 
 
 def require_runtime():
-    if not (RUNTIME / "relinker").is_file() or not (RUNTIME / "libs/libkernel.prx").is_file():
+    if not (HOME / "unwrap_self.py").is_file() or not (RUNTIME / "relinker").is_file() or not (RUNTIME / "libs/libkernel.prx").is_file():
         raise AddonError("AnyPS5 itself is not installed yet. Install the add-on again while online.")
 
 
@@ -1404,9 +1407,25 @@ def rollback():
     return runtime_version()
 
 
+def setup_unwrap(report):
+    tool = HOME / "unwrap_self.py"
+    if tool.is_file() and sha256(tool) == UNWRAP_SHA256:
+        return
+    HOME.mkdir(parents=True, exist_ok=True)
+    fresh = HOME / "unwrap_self.py.new"
+    try:
+        download(UNWRAP_URL, fresh, report)
+        if sha256(fresh) != UNWRAP_SHA256:
+            raise AddonError("unwrap_self.py does not match its known checksum, so it was not installed.")
+        os.replace(fresh, tool)
+    finally:
+        fresh.unlink(missing_ok=True)
+
+
 def setup(update=False, report=None, local=None, release=None):
     """Installs the official AnyPS5 converter and Linux libraries. Returns (version, changed)."""
     report = report or Report()
+    setup_unwrap(report)
     version, digests = release or (latest_anyps5() if update else (PINNED, PINNED_SHA256))
     if runtime_version() == version or (not update and runtime_version()):
         return runtime_version(), False

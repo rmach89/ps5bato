@@ -110,7 +110,7 @@ Games and saves are kept.
 
 ## Licence
 
-The add-on's own code is GPL-2.0-or-later. `unwrap_self.py` comes from AnyPS5 and stays GPL-2.0-only, like AnyPS5
-itself; it runs as a separate program. The emulators' icons belong to their projects.
+The add-on's own code is GPL-2.0-or-later. The installer downloads AnyPS5 and its
+`unwrap_self.py` (GPL-2.0-only) and the emulators from their own projects; they run as separate programs. The emulators' icons belong to their projects.
 Brotli is under the MIT licence (`libbrotli-LICENSE.txt`). PlayStation and PS5 are trademarks of Sony Interactive
 Entertainment, which has nothing to do with this project.

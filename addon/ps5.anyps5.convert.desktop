@@ -1,6 +1,7 @@
 [Desktop Entry]
 Type=Action
 Name=Convert PS5 game with AnyPS5
+Icon=/userdata/system/add-ons/anyps5/anyps5.png
 Profiles=Batocera
 SelectionCount==1
 

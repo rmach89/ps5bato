@@ -31,6 +31,9 @@ EmulationStation restarts at the end. Run the same command again to update the a
    Pick the folder with `eboot.bin`. Games on the same drive are linked, so they take no extra space.
 3. Close the file manager. The game is under PlayStation 5.
 
+You can also right-click a game folder and choose **Convert PS5 game with AnyPS5**, in Batocera's file manager (F1) or
+in Dolphin, under *Batocera*, with the KDE Plasma desktop from BUA or SBUA.
+
 **Or copy a game folder straight into `/userdata/roms/ps5`**, with any name. At the next boot, or when you open the
 AnyPS5 converter, it shows as one game with its own name and icon, and runs in KytyPS5 until you convert it or choose
 another emulator. Your folder is not moved or renamed: a `.ps5` link is put beside it, and the files inside it are

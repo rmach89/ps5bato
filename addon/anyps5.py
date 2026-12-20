@@ -1304,7 +1304,8 @@ def check_system():
     vulkan = any((d / "libvulkan.so.1").exists() for d in folders)
     results.append(("ok", "Vulkan is present") if vulkan else ("bad", "Vulkan (libvulkan.so.1) is missing"))
     if not Path("/dev/udmabuf").exists():
-        results.append(("warn", "/dev/udmabuf is missing: AMD and Intel graphics may be slower or fail"))
+        results.append(("warn", "/dev/udmabuf is missing: AnyPS5 games on AMD and Intel graphics may be slower "
+                                 "or fail. It comes with Batocera 44 (not needed with NVIDIA)"))
     return results
 
 

@@ -247,7 +247,7 @@ def features_xml():
 def systems_xml():
     cores = []
     for name in OPTIONS:
-        default = ' default="true"' if name == "anyps5" else ""
+        default = ' default="true"' if name == "kytyps5" else ""
         cores += [f'      <emulator name="{name}">', "        <cores>", f"          <core{default}>{name}</core>",
                   "        </cores>", "      </emulator>"]
     cores = "\n".join(cores)

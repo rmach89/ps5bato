@@ -97,6 +97,13 @@ install() {
     echo
 
     python3 "$ADDON/anyps5.py" setup --local "$here"
+
+    # KytyPS5 became the default emulator: once, switch over the default the add-on set itself
+    if [ ! -e "$ADDON/.default-kytyps5" ] && [ -f /userdata/system/batocera.conf ]; then
+        sed -i 's/^ps5\.emulator=anyps5$/ps5.emulator=kytyps5/; s/^ps5\.core=anyps5$/ps5.core=kytyps5/' \
+            /userdata/system/batocera.conf
+    fi
+    touch "$ADDON/.default-kytyps5"
     link_es_file es_systems_ps5.cfg
     link_es_file es_features_ps5.cfg
 
@@ -153,7 +160,7 @@ uninstall() {
     remove_folder "$OLD_ADDON"
 
     if [ -f /userdata/system/batocera.conf ]; then
-        sed -i '/^ps5\.emulator=anyps5$/d; /^ps5\.core=anyps5$/d' /userdata/system/batocera.conf
+        sed -i '/^ps5\.emulator=\(anyps5\|kytyps5\)$/d; /^ps5\.core=\(anyps5\|kytyps5\)$/d' /userdata/system/batocera.conf
     fi
 
     if [ -f /userdata/system/services/anyps5 ]; then

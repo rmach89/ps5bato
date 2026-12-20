@@ -934,7 +934,9 @@ def open_emulator(key):
     """The emulator's own window, from the F1 menu."""
     emulator = emulators.EMULATORS[key]
     if not installed(key):
-        subprocess.run(["yad", "--title", emulator.name, "--center", "--borders=14", "--button=OK:0", "--text",
+        icon = HOME / f"{key}.png"
+        subprocess.run(["yad", "--title", emulator.name, f"--window-icon={icon}", f"--image={icon}", "--center",
+                        "--borders=14", "--button=OK:0", "--text",
                         f"{emulator.name} is not installed. Install the add-on again while online."],
                        check=False)
         return 1
@@ -1029,7 +1031,7 @@ def launch_through_batocera(arguments):
 def set_default_emulator():
     tool = shutil.which("batocera-settings-set")
     for key in ("ps5.emulator", "ps5.core") if tool else ():
-        subprocess.run([tool, key, "anyps5"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        subprocess.run([tool, key, "kytyps5"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
 
 
 def run_for_batocera():

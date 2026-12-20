@@ -3,8 +3,10 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 from __future__ import annotations
 
+import glob
 import html
 import os
+import random
 import subprocess
 import sys
 import tempfile
@@ -18,18 +20,35 @@ ICON = str(anyps5.HOME / "anyps5.png")
 BASE = ["yad", "--title=AnyPS5 converter", f"--window-icon={ICON}", "--center", "--borders=14"]
 
 
+def logo():
+    """A small copy of the AnyPS5 logo for the windows, or the logo itself if it cannot be made."""
+    target = os.path.join(tempfile.gettempdir(), "anyps5-logo-72.png")
+    if not os.path.isfile(target):
+        try:
+            from PIL import Image
+            with Image.open(ICON) as icon:
+                icon.convert("RGBA").resize((72, 72), Image.LANCZOS).save(target)
+        except (ImportError, OSError, ValueError):
+            return ICON
+    return target
+
+
 def yad(*arguments, text=None):
+    """A yad window, with the AnyPS5 logo unless it has its own picture."""
+    if not any(argument.startswith("--image=") for argument in arguments):
+        arguments = (f"--image={logo()}", *arguments)
     result = subprocess.run([*BASE, *arguments], input=text, text=True, stdout=subprocess.PIPE, check=False)
     return result.returncode, result.stdout.strip("\n")
 
 
-def show(title, body, icon="dialog-information"):
-    yad(f"--image={icon}", "--width=720", "--height=200", "--fixed", "--button=OK:0",
+def show(title, body, icon=None):
+    """A message. icon is kept for callers; every window shows the AnyPS5 logo."""
+    yad("--width=720", "--height=200", "--fixed", "--button=OK:0",
         f"--text=<b>{html.escape(title)}</b>\n\n{html.escape(body)}")
 
 
 def ask(title, body, yes):
-    code, _ = yad("--image=dialog-question", "--width=620", "--button=Cancel:1", f"--button={yes}:0",
+    code, _ = yad("--width=620", "--button=Cancel:1", f"--button={yes}:0",
                   f"--text=<b>{html.escape(title)}</b>\n\n{html.escape(body)}")
     return code == 0
 
@@ -39,7 +58,7 @@ class Window(anyps5.Report):
 
     def __init__(self, heading):
         self.process = subprocess.Popen(
-            [*BASE, "--progress", "--width=620", "--auto-close", "--button=Cancel:1",
+            [*BASE, f"--image={logo()}", "--progress", "--width=620", "--auto-close", "--button=Cancel:1",
              f"--text=<b>{html.escape(heading)}</b>"], stdin=subprocess.PIPE, text=True)
         self.last = -1
 
@@ -340,6 +359,76 @@ def side_picture():
         return None
 
 
+def tall_picture():
+    """The icon with the version under it, for the left side of the window. None if it cannot be drawn."""
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+        first, second = version_lines()
+        with Image.open(ICON) as icon:
+            picture = Image.new("RGBA", (icon.width, 380), (0, 0, 0, 0))
+            picture.paste(icon.convert("RGBA"), (0, 0))
+            top = icon.height
+        draw = ImageDraw.Draw(picture)
+        # this blue and orange can be read on light and dark windows
+        draw.text((4, top + 32), first, fill="#2f7de1", font=ImageFont.load_default(17))
+        draw.text((4, top + 56), second, font=ImageFont.load_default(17),
+                  fill="#d9731a" if second.startswith("Nightly") else "#2f7de1")
+        target = os.path.join(tempfile.gettempdir(), "anyps5-window-side.png")
+        picture.save(target)
+        return target
+    except (ImportError, OSError, TypeError, ValueError):
+        return None
+
+
+def x11_environment():
+    """The window tool's side-by-side layout needs X11 (Xwayland on Batocera's Wayland). None without it."""
+    environment = dict(os.environ)
+    if not environment.get("DISPLAY"):
+        sockets = sorted(glob.glob("/tmp/.X11-unix/X*"))
+        if not sockets:
+            return None
+        environment["DISPLAY"] = ":" + os.path.basename(sockets[0])[1:]
+    environment.pop("WAYLAND_DISPLAY", None)
+    environment["GDK_BACKEND"] = "x11"
+    return environment
+
+
+def side_by_side_menu(rows):
+    """The main menu with the logo and version on the left and the list on the right.
+
+    Returns (code, choice) like yad, or None when the window could not be shown that way."""
+    environment, picture = x11_environment(), tall_picture()
+    if environment is None or picture is None:
+        return None
+    key = str(random.randint(10000, 2 ** 31 - 1))
+    plug = ["yad", f"--plug={key}"]
+    left = right = None
+    try:
+        left = subprocess.Popen([*plug, "--tabnum=1", "--picture", f"--filename={picture}", "--size=orig"],
+                                env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        right = subprocess.Popen([*plug, "--tabnum=2", "--list", "--no-headers", "--separator=", "--column=Action",
+                                  "--text=Convert decrypted PS5 games so they run on this PC.", *rows],
+                                 env=environment, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        window = subprocess.Popen([*BASE, "--paned", f"--key={key}", "--orient=hor", "--splitter=290", "--width=920",
+                                   "--height=500", "--button=Close:1", "--button=Open:0"],
+                                  env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # the window waits for both halves to end, so they are collected as soon as they do
+        while window.poll() is None:
+            left.poll()
+            right.poll()
+            time.sleep(0.1)
+        if window.returncode not in (0, 1, 252):
+            return None
+        choice, _ = right.communicate(timeout=10)
+        return window.returncode, choice.strip("\n")
+    except (OSError, subprocess.SubprocessError):
+        return None
+    finally:
+        for process in (left, right):
+            if process is not None and process.poll() is None:
+                process.kill()
+
+
 def heading():
     """The text beside the icon: what the app does, then the AnyPS5 version in blue (orange when nightly)."""
     first, second = version_lines()
@@ -365,6 +454,14 @@ def main():
         pass
     while True:
         rows = list(ACTIONS)
+        answer = side_by_side_menu(rows)
+        if answer is not None:
+            code, choice = answer
+            if code != 0:
+                return
+            if choice in ACTIONS:
+                ACTIONS[choice]()
+            continue
         picture = side_picture()
         code, choice = yad("--list", "--no-headers", f"--image={picture or ICON}", "--width=640", "--height=560",
                            "--separator=", "--column=Action", "--button=Close:1", "--button=Open:0",

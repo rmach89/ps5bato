@@ -1,2 +1,4 @@
 __pycache__/
 *.tar.gz
+scraper.conf
+launchbox-ps5.*

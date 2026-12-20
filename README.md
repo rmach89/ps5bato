@@ -62,6 +62,23 @@ places. A theme's own PS5 artwork is never replaced. After installing a theme, c
 **Add PS5 artwork to my themes**, or restart. Replace the `ps5-*` files in `/userdata/system/anyps5` to use
 other pictures.
 
+## Game artwork and details
+
+Batocera's own scraper does not know PlayStation 5, so the AnyPS5 converter has one. **Get artwork and details for my
+games** fetches screenshots, box art, logos, backgrounds, descriptions, ratings and dates. Every site is asked for PS5
+games only, and what one does not have is filled in from the next. A game without a clear match is left alone; choose
+it by itself to search for another name.
+
+| Site | What it needs, under **Artwork sites and logins** |
+|---|---|
+| ScreenScraper | A developer ID and password, requested on the ScreenScraper forum, and your own account |
+| LaunchBox | Nothing. Downloads its database (about 110 MB) at most every two weeks |
+| IGDB | A free client ID and secret from https://dev.twitch.tv/console/apps |
+| TheGamesDB | An API key from TheGamesDB |
+
+Logins are kept in `/userdata/system/anyps5/scraper.conf`, which only root can read, and are sent only to the site
+they belong to. Your ScreenScraper and IGDB logins from EmulationStation are used when they are there.
+
 ## Where things are
 
 | What | Where |

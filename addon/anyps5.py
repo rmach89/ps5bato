@@ -10,6 +10,7 @@ anyps5.py stop                     stop the running game (called by the exit hot
 anyps5.py setup [--update]         download the AnyPS5 converter and libraries
 anyps5.py link | unlink | status   manage the system symlinks (called by the service)
 anyps5.py artwork [--remove]       add PS5 artwork to the installed themes
+anyps5.py scrape [game ...]         get artwork and details for PS5 games
 anyps5.py rollback                 go back to the AnyPS5 version used before the last update
 anyps5.py check                    check this machine against AnyPS5's requirements
 """
@@ -36,6 +37,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import emulators  # noqa: E402
+import scraper  # noqa: E402
 
 USERDATA = Path(os.environ.get("ANYPS5_USERDATA", "/userdata"))
 ROOT = Path(os.environ.get("ANYPS5_ROOT", "/"))
@@ -512,10 +514,59 @@ def add_to_gamelist(game_dir, title):
         if image is None:
             image = ET.SubElement(entry, "image")
         image.text = f"{key}/app0/sce_sys/icon0.png"
+    write_gamelist(root)
+
+
+def write_gamelist(root):
+    path = ROMS / "gamelist.xml"
     ET.indent(root)
     temporary = path.with_suffix(".xml.new")
     temporary.write_bytes(b'<?xml version="1.0"?>\n' + ET.tostring(root, encoding="utf-8") + b"\n")
     os.replace(temporary, path)
+
+
+def scraper_settings():
+    return scraper.Settings(HOME / "scraper.conf", ES_CONFIG / "es_settings.cfg")
+
+
+def game_title(path):
+    """The name to look a game up by: the game's own, or a tidied file name."""
+    fallback = " ".join(re.sub(r"\[[^\]]*\]|\([^)]*\)", " ", path.stem).replace("_", " ").split()) or path.stem
+    files = game_files(path) if path.is_dir() else None
+    return read_metadata(files, fallback)[0] if files else fallback
+
+
+def scrape(games, report=None, title=None):
+    """Gets artwork and details for games. Returns (lines to show, {site: problem})."""
+    report = report or Report()
+    finder = scraper.Scraper(scraper_settings(), report, HOME)
+    if not finder.sites:
+        raise AddonError("No site is ready to use. Open the scraper settings first.")
+    lines = []
+    for number, path in enumerate(games):
+        report.percent(100 * number / len(games))
+        name = title or game_title(path)
+        found, sources = finder.look_up(name)
+        if not sources:
+            lines.append(f"{name}: not found")
+            continue
+        media = finder.media(found, ROMS, path.stem, name)
+        # read again for every game, so a cancelled run keeps what it finished
+        add_to_gamelist(path, name)
+        root = ET.parse(ROMS / "gamelist.xml").getroot()
+        key = f"./{path.name}"
+        entry = next(g for g in root.findall("game") if g.findtext("path") == key)
+        for field, value in {**{f: found[f][0] for f in scraper.DETAILS if found.get(f)}, **media}.items():
+            item = entry.find(field)
+            if item is None:
+                item = ET.SubElement(entry, field)
+            own = (item.text or "").startswith((f"{key}/", "./images/", "./videos/"))
+            # pictures the user chose elsewhere stay
+            if field not in media or not item.text or own:
+                item.text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(value))
+        write_gamelist(root)
+        lines.append(f"{name}: {', '.join(sources)}" + ("" if media else " (details only, no pictures)"))
+    return lines, {scraper.SITES[name]: problem for name, problem in finder.problems.items()}
 
 
 def refresh_game_list():
@@ -1232,6 +1283,12 @@ def main(arguments):
             for warning in warnings:
                 print("Warning:", warning)
             print(f"Done: {final}")
+            refresh_game_list()
+            return 0
+        if command == "scrape":
+            games = [Path(p).resolve() for p in rest] or sorted(all_games())
+            lines, problems = scrape(games)
+            print("\n".join(lines + [f"{site}: {problem}" for site, problem in problems.items()]))
             refresh_game_list()
             return 0
         if command == "launch":

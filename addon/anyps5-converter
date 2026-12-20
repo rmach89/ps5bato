@@ -207,6 +207,79 @@ def artwork():
                                        for name, count in result.items()) or "No themes found.")
 
 
+def choose_games():
+    games = sorted(anyps5.all_games())
+    if not games:
+        show("No PS5 games yet", "Convert or add a game first.")
+        return []
+    rows = [value for game in games for value in ("TRUE", anyps5.game_title(game), str(game))]
+    code, chosen = yad("--list", "--checklist", "--width=760", "--height=460", "--separator=", "--print-column=3",
+                       "--hide-column=3", "--column=:CHK", "--column=Game", "--column=Path", "--no-markup",
+                       "--text=Choose the games to get artwork and details for.", *rows)
+    return [anyps5.Path(line) for line in chosen.splitlines() if line] if code == 0 else []
+
+
+def scrape():
+    settings = anyps5.scraper_settings()
+    games = choose_games()
+    if not games:
+        return
+    title = None
+    if len(games) == 1:
+        code, title = yad("--entry", "--width=620", "--text=Search for this name:",
+                          f"--entry-text={anyps5.game_title(games[0])}")
+        if code != 0 or not title.strip():
+            return
+        title = title.strip()
+    names = ", ".join(anyps5.scraper.SITES[name] for name in settings.order())
+    result = working(f"Asking {names}", lambda window: anyps5.scrape(games, window, title))
+    if result is None:
+        return
+    anyps5.refresh_game_list()
+    lines, problems = result
+    if problems:
+        lines = [*lines, "", "Sites that could not be used:", *(f"{site}: {text}" for site, text in problems.items())]
+    yad("--text-info", "--wrap", "--width=820", "--height=460", "--button=Close:0",
+        "--text=Finished. Close the file manager to see the new artwork.", text="\n".join(lines))
+
+
+def scraper_accounts():
+    settings = anyps5.scraper_settings()
+    keys = [("SS_DEVID", "ScreenScraper developer ID"), ("SS_DEVPASSWORD", "ScreenScraper developer password"),
+            ("SS_USER", "ScreenScraper user name"), ("SS_PASSWORD", "ScreenScraper password"),
+            ("IGDB_ID", "IGDB (Twitch) client ID"), ("IGDB_SECRET", "IGDB (Twitch) client secret"),
+            ("TGDB_KEY", "TheGamesDB API key")]
+    chosen = settings.get("SITES", ",".join(anyps5.scraper.SITES)).split(",")
+    fields, values = [], []
+    for name, title in anyps5.scraper.SITES.items():
+        state = "ready" if settings.ready(name) else "needs a login below"
+        fields.append(f"--field=Use {title} ({state}):CHK")
+        values.append("TRUE" if name in chosen else "FALSE")
+    fields.append("--field=Also download videos (ScreenScraper only):CHK")
+    values.append("TRUE" if settings.get("VIDEOS") == "yes" else "FALSE")
+    for key, title in keys:
+        secret = key in anyps5.scraper.SECRETS
+        fields.append(f"--field={title}{' (saved, leave empty to keep)' if secret and settings.get(key) else ''}"
+                      + (":H" if secret else ""))
+        values.append("" if secret else settings.get(key))
+    code, answer = yad("--form", "--width=820", "--separator=\t", *fields, "--button=Cancel:1", "--button=Save:0",
+                       "--text=LaunchBox needs no login. The others use your own free logins, which stay on this "
+                       "computer.\nSites are asked from top to bottom.", *values)
+    if code != 0:
+        return
+    lines = answer.split("\t")
+    count = len(anyps5.scraper.SITES)
+    if len(lines) < count + 1 + len(keys):
+        show("Nothing was saved", "The form could not be read.", "dialog-warning")
+        return
+    changes = {"SITES": ",".join(name for name, on in zip(anyps5.scraper.SITES, lines) if on == "TRUE") or "none",
+               "VIDEOS": "yes" if lines[count] == "TRUE" else "no"}
+    for (key, _), value in zip(keys, lines[count + 1:]):
+        if value.strip() or key not in anyps5.scraper.SECRETS:
+            changes[key] = value
+    settings.save(changes)
+
+
 def check():
     marks = {"ok": "OK     ", "warn": "NOTE   ", "bad": "PROBLEM"}
     lines = [f"AnyPS5 {anyps5.runtime_version() or 'not installed'}", ""]
@@ -230,6 +303,8 @@ ACTIONS = {
     "Convert a game folder": choose_and_convert,
     "Add a game without converting (for the emulators)": choose_and_add,
     "Convert games again": reconvert,
+    "Get artwork and details for my games": scrape,
+    "Artwork sites and logins": scraper_accounts,
     "Show the last game log": show_log,
     "Check this computer": check,
     "Add PS5 artwork to my themes": artwork,
@@ -284,7 +359,7 @@ def main():
         heading = "Convert decrypted PS5 games so they run on this PC."
         if picture is None:
             heading += "\n" + ", ".join(line for line in version_lines() if line)
-        code, choice = yad("--list", "--no-headers", f"--image={picture or ICON}", "--width=640", "--height=410", "--separator=",
+        code, choice = yad("--list", "--no-headers", f"--image={picture or ICON}", "--width=640", "--height=450", "--separator=",
                            "--column=Action", "--button=Close:1", "--button=Open:0",
                            f"--text={heading}", *rows)
         if code != 0:

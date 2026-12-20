@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # AnyPS5 add-on for Batocera (personal, unofficial).
-# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Converts decrypted PS5 game folders with AnyPS5 and launches the results.
 
 anyps5.py convert <game folder>    convert into /userdata/roms/ps5
@@ -39,6 +39,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import emulators  # noqa: E402
 import kyty_settings  # noqa: E402
+import power  # noqa: E402
 import scraper  # noqa: E402
 
 USERDATA = Path(os.environ.get("ANYPS5_USERDATA", "/userdata"))
@@ -960,21 +961,28 @@ def launch_game(arguments):
             process.terminate()
 
     signal.signal(signal.SIGTERM, forward)
-    with open(log_path, "wb") as log:
-        process = subprocess.Popen(command, cwd=folder, env=environment,
-                                   stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
-        RUN.write_text(json.dumps({"pid": process.pid, "game": str(folder), "stopped": False}))
-        try:
-            hotkeys("--new-context", "anyps5",
-                    json.dumps({"exit": f"{sys.executable} {HOME / 'anyps5.py'} stop"}))
-            code = process.wait()
-        finally:
-            hotkeys("--default-context")
+    batocera = {name: value for name, value in emulators.read_all(BATOCERA_CONF, "ps5", options["rom"]).items()
+                if name in power.NAMES and value not in ("", "auto")}
+    with power.applied(batocera, emulators.read_shared(BATOCERA_CONF)) as processors:
+        if processors:
+            # the game inherits this
+            with contextlib.suppress(OSError):
+                os.sched_setaffinity(0, processors)
+        with open(log_path, "wb") as log:
+            process = subprocess.Popen(command, cwd=folder, env=environment,
+                                       stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+            RUN.write_text(json.dumps({"pid": process.pid, "game": str(folder), "stopped": False}))
             try:
-                stopped = json.loads(RUN.read_text()).get("stopped", False)
-            except (OSError, ValueError):
-                stopped = False
-            RUN.unlink(missing_ok=True)
+                hotkeys("--new-context", "anyps5",
+                        json.dumps({"exit": f"{sys.executable} {HOME / 'anyps5.py'} stop"}))
+                code = process.wait()
+            finally:
+                hotkeys("--default-context")
+                try:
+                    stopped = json.loads(RUN.read_text()).get("stopped", False)
+                except (OSError, ValueError):
+                    stopped = False
+                RUN.unlink(missing_ok=True)
     if code == 0 or stopped or code == -signal.SIGTERM:
         return 0
     ended = f"signal {-code}" if code < 0 else f"exit code {code}"
@@ -1132,8 +1140,8 @@ def check_system():
     try:
         version = os.confstr("CS_GNU_LIBC_VERSION").split()[-1]
         good = tuple(map(int, version.split(".")[:2])) >= (2, 38)
-        results.append(("ok" if good else "bad", f"glibc {version}" +
-     ("" if good else ", 2.38 is needed: update Batocera")))
+        hint = "" if good else ", 2.38 is needed: update Batocera"
+        results.append(("ok" if good else "bad", f"glibc {version}{hint}"))
     except (AttributeError, ValueError, OSError):
         results.append(("warn", "glibc version unknown"))
     folders = [ROOT / p for p in ("usr/lib", "usr/lib64", "lib", "usr/lib/x86_64-linux-gnu")]

@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Uninstaller for the PS5 add-on, installed by anyps5.sh.
 # Removes AnyPS5, KytyPS5, KytyPlus and SharpEmu, the PS5 system from EmulationStation, the F1 entries,
 # the service, the theme artwork it added and the logs. Games in /userdata/roms/ps5, saves in
@@ -27,7 +28,8 @@ undo_setup() {
     python3 "${dir}/anyps5.py" unlink
     python3 "${dir}/anyps5.py" artwork --remove
     python3 "${dir}/anyps5.py" tidy --remove
-    pkill -f "${dir}/" >/dev/null 2>&1
+    # only programs started from that folder, not a terminal or editor that mentions it
+    pkill -f "^([^ ]*python3 )?${dir}/" >/dev/null 2>&1
     remove_es_file "${dir}" es_systems_ps5.cfg
     remove_es_file "${dir}" es_features_ps5.cfg
 }

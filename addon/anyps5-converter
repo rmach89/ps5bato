@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # AnyPS5 converter window for Batocera's F1 applications menu.
-# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-License-Identifier: GPL-2.0-or-later
 from __future__ import annotations
 
 import html

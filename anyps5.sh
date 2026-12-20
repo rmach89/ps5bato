@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Installer for the PS5 add-on: AnyPS5, KytyPS5, KytyPlus and SharpEmu, all experimental.
 # Installs to /userdata/system/add-ons/anyps5, adds a PlayStation 5 system to EmulationStation, and adds
 # the AnyPS5 converter and the emulators' own windows to F1 > Applications.

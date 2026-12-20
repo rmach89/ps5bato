@@ -1,5 +1,5 @@
 # Reads what was saved in the KytyPS5 and KytyPlus windows, for games started from EmulationStation.
-# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-License-Identifier: GPL-2.0-or-later
 from __future__ import annotations
 
 import os

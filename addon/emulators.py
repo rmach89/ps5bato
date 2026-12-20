@@ -1,5 +1,5 @@
 # The PS5 emulators this add-on installs, and the options EmulationStation shows for each.
-# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-License-Identifier: GPL-2.0-or-later
 from __future__ import annotations
 
 import ctypes.util
@@ -7,6 +7,8 @@ import os
 import re
 from pathlib import Path
 from xml.sax.saxutils import quoteattr
+
+import power
 
 ON_OFF = (("On", "1"), ("Off", "0"))
 LANGUAGES = (
@@ -198,8 +200,15 @@ def environment(key):
     return values
 
 
-def read_settings(path, system, rom, emulator):
-    """Options from batocera.conf: the system's values, then the game's own on top."""
+def read_shared(path):
+    """The settings for all of Batocera from batocera.conf."""
+    lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines() if Path(path).is_file() else []
+    pairs = (line.split("=", 1) for line in lines if line.startswith(("global.", "system.cpu.")) and "=" in line)
+    return {key.strip(): value.strip() for key, value in pairs}
+
+
+def read_all(path, system, rom):
+    """Everything in batocera.conf for a game: the system's values, then the game's own on top."""
     game = os.path.basename(rom.rstrip("/")).replace("=", "").replace("#", "")
     prefixes = (f"{system}.", f'{system}["{game}"].')
     layers = ({}, {})
@@ -208,7 +217,12 @@ def read_settings(path, system, rom, emulator):
             if line.startswith(prefix) and "=" in line[len(prefix):]:
                 key, value = line[len(prefix):].split("=", 1)
                 layer[key.strip()] = value.strip()
-    merged = {**layers[0], **layers[1]}
+    return {**layers[0], **layers[1]}
+
+
+def read_settings(path, system, rom, emulator):
+    """The emulator's own options from batocera.conf, without values it does not know."""
+    merged = read_all(path, system, rom)
     options = {name: merged.get(f"{emulator}_{name}", "") for name in OPTIONS[emulator]}
     allowed = {name: {value for _, value in spec[3]} for name, spec in OPTIONS[emulator].items()}
     return {name: value for name, value in options.items() if value in allowed[name]}
@@ -219,6 +233,8 @@ def features_xml():
     lines = ['<?xml version="1.0" encoding="UTF-8"?>', "<features>"]
     for emulator, options in OPTIONS.items():
         lines.append(f'  <emulator name="{emulator}">')
+        # Batocera's own options; power.py applies them
+        lines += [f'    <sharedFeature value="{name}"/>' for name in power.NAMES]
         for name, (submenu, title, description, choices) in options.items():
             lines.append(f"    <feature name={quoteattr(title)} submenu={quoteattr(submenu)} "
                          f'value="{emulator}_{name}" description={quoteattr(description)}>')
@@ -229,10 +245,12 @@ def features_xml():
 
 
 def systems_xml():
-    cores = "\n".join(
-        f'      <emulator name="{name}">\n        <cores>\n          <core{
-    " default=" + chr(34) + "true" + chr(34) if name == "anyps5" else ""}>'
-        f"{name}</core>\n        </cores>\n      </emulator>" for name in OPTIONS)
+    cores = []
+    for name in OPTIONS:
+        default = ' default="true"' if name == "anyps5" else ""
+        cores += [f'      <emulator name="{name}">', "        <cores>", f"          <core{default}>{name}</core>",
+                  "        </cores>", "      </emulator>"]
+    cores = "\n".join(cores)
     return f'''<?xml version="1.0" encoding="UTF-8"?>
 <systemList>
   <system>

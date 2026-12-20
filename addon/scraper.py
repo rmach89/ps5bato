@@ -1,5 +1,5 @@
 # PS5 artwork and details from ScreenScraper, LaunchBox, IGDB and TheGamesDB.
-# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Each site is asked for PlayStation 5 games only. What the first site does not have is filled in from the next."""
 
 from __future__ import annotations

@@ -46,7 +46,8 @@ hidden in the game list.
 
 **Choosing an emulator:** hold the button on a game > Advanced game options > Emulator. Automatic uses AnyPS5
 for converted games and KytyPS5 for the rest. The same menu has each emulator's display, graphics and other
-options.
+options, and Batocera's own power mode, CPU cores, thermal profile, Ryzen TDP and video mode. Those apply only while the
+game runs and are put back afterwards. Options your PC or Batocera version does not support are not shown.
 
 KytyPS5, KytyPlus and SharpEmu have their own F1 entries, which open their own windows. What you set
 in a Kyty window, controls included, also applies to games started from EmulationStation, unless EmulationStation's
@@ -109,6 +110,7 @@ Games and saves are kept.
 
 ## Licence
 
-The add-on is GPL-2.0-only. `unwrap_self.py` comes from AnyPS5. The emulators' icons belong to their projects.
+The add-on's own code is GPL-2.0-or-later. `unwrap_self.py` comes from AnyPS5 and stays GPL-2.0-only, like AnyPS5
+itself; it runs as a separate program. The emulators' icons belong to their projects.
 Brotli is under the MIT licence (`libbrotli-LICENSE.txt`). PlayStation and PS5 are trademarks of Sony Interactive
 Entertainment, which has nothing to do with this project.

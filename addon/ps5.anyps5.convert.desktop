@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Action
+Name=Convert PS5 game with AnyPS5
+Profiles=Batocera
+SelectionCount==1
+
+[X-Action-Profile Batocera]
+MimeTypes=inode/directory
+Exec=/usr/bin/anyps5-converter "%f"

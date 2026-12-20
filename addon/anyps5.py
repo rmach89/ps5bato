@@ -1,0 +1,1239 @@
+#!/usr/bin/env python3
+# AnyPS5 add-on for Batocera (personal, unofficial).
+# SPDX-License-Identifier: GPL-2.0-only
+"""Converts decrypted PS5 game folders with AnyPS5 and launches the results.
+
+anyps5.py convert <game folder>    convert into /userdata/roms/ps5
+anyps5.py reconvert <game.ps5>     convert an existing game again, keeping its saves
+anyps5.py launch -rom <game.ps5>   start a game (called by EmulationStation)
+anyps5.py stop                     stop the running game (called by the exit hotkey)
+anyps5.py setup [--update]         download the AnyPS5 converter and libraries
+anyps5.py link | unlink | status   manage the system symlinks (called by the service)
+anyps5.py artwork [--remove]       add PS5 artwork to the installed themes
+anyps5.py rollback                 go back to the AnyPS5 version used before the last update
+anyps5.py check                    check this machine against AnyPS5's requirements
+"""
+
+from __future__ import annotations
+
+import contextlib
+import errno
+import fcntl
+import hashlib
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import urllib.request
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import emulators  # noqa: E402
+
+USERDATA = Path(os.environ.get("ANYPS5_USERDATA", "/userdata"))
+ROOT = Path(os.environ.get("ANYPS5_ROOT", "/"))
+HOME = USERDATA / "system/anyps5"
+RUNTIME = HOME / "runtime"
+PREVIOUS = HOME / "runtime.previous"
+SKIPPED = HOME / "skipped-version"
+ART_CACHE = HOME / "artwork"
+EMULATORS_DIR = HOME / "emulators"
+CONF = HOME / "anyps5.conf"
+ROMS = USERDATA / "roms/ps5"
+SAVES = USERDATA / "saves/ps5"
+LOGS = USERDATA / "system/logs"
+BATOCERA_CONF = USERDATA / "system/batocera.conf"
+ES_CONFIG = USERDATA / "system/configs/emulationstation"
+RUN = Path(os.environ.get("ANYPS5_RUN", "/var/run/anyps5.json"))
+TMP = Path("/tmp")
+
+REPO = "boykopovar/AnyPS5"
+DOWNLOADS = f"https://github.com/{REPO}/releases/download"
+LATEST_API = "https://api.github.com/repos/{}/releases/latest"
+PINNED = "v0.1.6"
+PINNED_SHA256 = {
+    "relinker-v0.1.6": "9b5d70dd79bd8fb918a4c640adc63c84cb7469c0df63dceee2bf280ab208163d",
+    "prx-linux-v0.1.6.tar.gz": "f0bdc9bfcddb650d28a579b87ba138a7dbb75762450f27d64da000c15900cbee",
+}
+
+MODULE_DIRS = ("sce_module", "sce_modules", "prx")
+EXTRA_MODULE_DIRS = ("Media/Modules", "Media/Plugins")
+GUEST_SUFFIX = ".guest.prx"
+ELF_MAGIC = b"\x7fELF"
+SELF_MAGICS = (b"\x4f\x15\x3d\x1d", b"\x54\x14\xf5\xee")
+PKG_MAGICS = (b"\x7fCNT", b"\x7fFIH")
+CPU_FLAGS = ("avx2", "fma", "f16c", "bmi1", "bmi2", "movbe", "abm")
+# written by the game beside app.elf; kept in /userdata/saves/ps5
+SAVE_DIRS = ("_sd", "_trophy")
+
+# system path -> file in the add-on folder; / is rebuilt at every boot, so the service recreates these
+LINKS = {
+    "usr/bin/anyps5-converter": "anyps5-converter",
+    "usr/share/applications/anyps5-converter.desktop": "anyps5-converter.desktop",
+    "usr/share/icons/batocera/anyps5.png": "anyps5.png",
+    **{f"usr/share/applications/{key}.desktop": f"{key}.desktop" for key in emulators.EMULATORS},
+    **{f"usr/share/icons/batocera/{key}.png": f"{key}.png" for key in emulators.EMULATORS},
+    "usr/share/file-manager/actions/ps5.anyps5.convert.desktop": "ps5.anyps5.convert.desktop",
+}
+
+
+class AddonError(Exception):
+    """A problem to show to the user as is."""
+
+
+class Cancelled(Exception):
+    pass
+
+
+class Report:
+    """Progress sink: prints on a terminal, and the GUI replaces it."""
+
+    def message(self, text):
+        print(text, flush=True)
+
+    def percent(self, value):
+        pass
+
+    def check(self):
+        """Raises Cancelled when the user gave up."""
+
+
+# ------------------------------------------------------------------ settings
+
+def read_conf():
+    values = {}
+    if CONF.is_file():
+        for line in CONF.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, value = line.split("=", 1)
+                values[key.strip()] = value.strip()
+    return values
+
+
+def cpu_info():
+    vendor, flags = "", set()
+    for line in Path("/proc/cpuinfo").read_text().splitlines():
+        key, _, value = line.partition(":")
+        if key.strip() == "vendor_id" and not vendor:
+            vendor = value.strip()
+        elif key.strip() == "flags" and not flags:
+            flags = set(value.split())
+    return vendor, flags
+
+
+def needs_intel():
+    choice = read_conf().get("TO_INTEL", "auto").lower()
+    if choice in ("1", "yes", "on", "true"):
+        return True
+    if choice in ("0", "no", "off", "false"):
+        return False
+    return cpu_info()[0] != "AuthenticAMD"
+
+
+def runtime_version():
+    try:
+        return (RUNTIME / "VERSION").read_text().strip()
+    except OSError:
+        return ""
+
+
+@contextlib.contextmanager
+def in_use(exclusive=False):
+    """Games hold this while they run, so an update never swaps the libraries under one."""
+    with open(HOME / ".lock", "w") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
+        yield
+
+
+def require_runtime():
+    if not (RUNTIME / "relinker").is_file() or not (RUNTIME / "libs/libkernel.prx").is_file():
+        raise AddonError("AnyPS5 itself is not installed yet. Run install.sh again while online.")
+
+
+# ---------------------------------------------------------------- game folder
+
+def magic(path):
+    try:
+        with open(path, "rb") as file:
+            return file.read(4)
+    except OSError:
+        return b""
+
+
+def find_game(folder):
+    """Returns the folder that holds the game's executable, and the executable."""
+    folder = Path(folder).resolve()
+    if not folder.is_dir():
+        raise AddonError(f"Not a folder: {folder}")
+    if (folder / "app0").is_dir() and not (folder / "eboot.bin").is_file():
+        folder = folder / "app0"
+    candidates = [folder]
+    for _ in range(3):
+        hits = [c for c in candidates if (c / "eboot.bin").is_file()]
+        if len(hits) == 1:
+            return hits[0], hits[0] / "eboot.bin"
+        if hits:
+            names = "\n".join(f"  {h}" for h in hits)
+            raise AddonError(f"There is more than one game in this folder. Choose one of them:\n{names}")
+        following = []
+        for candidate in candidates:
+            try:
+                following += [c for c in sorted(candidate.iterdir())
+                              if c.is_dir() and not c.is_symlink() and not c.name.startswith(".")]
+            except OSError:
+                pass
+        candidates = following[:500]
+    elves = [p for p in sorted(folder.glob("*.elf")) if magic(p) == ELF_MAGIC]
+    if len(elves) == 1:
+        return folder, elves[0]
+    if any(magic(p) in PKG_MAGICS for p in folder.glob("*.pkg")):
+        raise AddonError("This folder holds a .pkg file. AnyPS5 cannot open packages: it needs a game "
+                         "that is already extracted and decrypted, with its eboot.bin.")
+    raise AddonError(f"No eboot.bin found in {folder}.\n"
+                     "Choose the folder of an extracted, decrypted PS5 game.")
+
+
+def read_metadata(game, fallback):
+    title, title_id = "", ""
+    try:
+        data = json.loads((game / "sce_sys/param.json").read_text(encoding="utf-8-sig"))
+        title_id = data.get("titleId") or ""
+        localized = data.get("localizedParameters") or {}
+        language = localized.get("defaultLanguage") or data.get("defaultLanguage")
+        entries = [localized.get(language), localized.get("en-US")] + list(localized.values())
+        title = next((e["titleName"] for e in entries if isinstance(e, dict) and e.get("titleName")), "")
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass
+    title = title if isinstance(title, str) else ""
+    title_id = title_id if isinstance(title_id, str) else ""
+    return " ".join(title.split()) or fallback, re.sub(r"[^A-Za-z0-9_-]", "", title_id)
+
+
+def safe_name(title, title_id):
+    name = re.sub(r'[\x00-\x1f\x7f/\\:*?"<>|]', " ", title)
+    name = " ".join(name.split()).strip(". ")
+    while len(name.encode()) > 150:
+        name = name[:-1]
+    name = name.strip(". ") or "PS5 game"
+    return f"{name} [{title_id}].ps5" if title_id else f"{name}.ps5"
+
+
+# ----------------------------------------------------------------- conversion
+
+def run_logged(command, log, report, cwd=None):
+    """Runs a tool, sends its output to the log and the report, and returns (code, last lines)."""
+    log.write("$ " + " ".join(map(str, command)) + "\n")
+    log.flush()
+    tail = []
+    with tempfile.TemporaryFile() as output:
+        process = subprocess.Popen([str(c) for c in command], stdout=output, stderr=subprocess.STDOUT,
+                                   stdin=subprocess.DEVNULL, cwd=cwd)
+        try:
+            while True:
+                try:
+                    process.wait(0.3)
+                    break
+                except subprocess.TimeoutExpired:
+                    report.check()
+        except BaseException:
+            process.kill()
+            process.wait()
+            raise
+        output.seek(0)
+        for raw in output:
+            line = raw.decode(errors="replace").rstrip().split("\r")[-1]
+            log.write(line + "\n")
+            if line.strip():
+                tail = (tail + [line.strip()])[-6:]
+    log.flush()
+    return process.returncode, tail
+
+
+def unwrap(source, target, log, report):
+    """Turns a decrypted SELF into the plain ELF the converter reads."""
+    code, tail = run_logged([sys.executable, "-I", HOME / "unwrap_self.py", source, target], log, report)
+    return code == 0 and target.is_file(), tail
+
+
+def stage_inputs(game, executable, staging, log, report):
+    """Copies the code files into a clean folder, unwrapping SELF containers."""
+    report.message("Preparing the game's executable and modules")
+    main = staging / executable.name
+    kind = magic(executable)
+    if kind == ELF_MAGIC:
+        shutil.copyfile(executable, main)
+    elif kind in SELF_MAGICS:
+        done, tail = unwrap(executable, main, log, report)
+        if not done:
+            raise AddonError(f"{executable.name} could not be unpacked. It is probably still encrypted, "
+                             "and AnyPS5 needs a decrypted game.\n\n" + "\n".join(tail[-2:]))
+    else:
+        raise AddonError(f"{executable.name} is not a decrypted PS5 executable.")
+
+    arguments, warnings, standard = [], [], False
+    for name in MODULE_DIRS + EXTRA_MODULE_DIRS:
+        directory = game / name
+        if not directory.is_dir():
+            continue
+        target = staging / name
+        target.mkdir(parents=True)
+        count = 0
+        for module in sorted(directory.iterdir()):
+            report.check()
+            if not module.is_file() or module.name.endswith(GUEST_SUFFIX):
+                continue
+            kind = magic(module)
+            if kind == ELF_MAGIC:
+                shutil.copyfile(module, target / module.name)
+                count += 1
+            elif kind in SELF_MAGICS:
+                done, _ = unwrap(module, target / module.name, log, report)
+                if done:
+                    count += 1
+                else:
+                    warnings.append(f"{name}/{module.name} is encrypted or damaged and was left out")
+        if name in MODULE_DIRS:
+            standard = True
+        elif count:
+            arguments += ["--module-dir", name]
+    if not standard:
+        (staging / "sce_module").mkdir()
+    patches = game / "relinker-patches.toml"
+    if patches.is_file():
+        shutil.copyfile(patches, staging / patches.name)
+    return main, arguments, warnings
+
+
+def list_resources(game):
+    """Every file of the game except the converter's own output: [(relative path, size)]."""
+    files, root = [], game.resolve()
+    for directory, names, filenames in os.walk(game):
+        names.sort()
+        for filename in filenames:
+            path = Path(directory, filename)
+            if filename.endswith(GUEST_SUFFIX):
+                continue
+            if path.is_symlink() and not path.resolve().is_relative_to(root):
+                continue
+            if path.is_file():
+                files.append((path.relative_to(game), path.stat().st_size))
+    return files
+
+
+def can_hardlink(source, directory):
+    probe = directory / ".link-test"
+    try:
+        os.link(source, probe)
+    except OSError:
+        return False
+    probe.unlink()
+    return True
+
+
+def copy_resources(game, app0, report):
+    files = list_resources(game)
+    total = sum(size for _, size in files)
+    linked = can_hardlink(game / files[0][0], app0)
+    if linked:
+        report.message("Adding the game's files (no extra disk space needed)")
+    else:
+        free = shutil.disk_usage(app0).free
+        if free < total + 512 * 1024 * 1024:
+            raise AddonError(f"Not enough free space: the game needs {total / 1e9:.1f} GB "
+                             f"and only {free / 1e9:.1f} GB is free.")
+        report.message(f"Copying the game's files ({total / 1e9:.1f} GB)")
+    done = 0
+    for relative, size in files:
+        report.check()
+        target = app0 / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if linked:
+            try:
+                os.link((game / relative).resolve(), target)
+                done += size
+                continue
+            except OSError as error:
+                if error.errno not in (errno.EXDEV, errno.EPERM, errno.EMLINK):
+                    raise
+        with open(game / relative, "rb") as reader, open(target, "wb") as writer:
+            while chunk := reader.read(8 * 1024 * 1024):
+                report.check()
+                writer.write(chunk)
+                done += len(chunk)
+                report.percent(20 + 78 * done / max(total, 1))
+        report.percent(20 + 78 * done / max(total, 1))
+
+
+def replace(source, target):
+    if target.is_symlink() or target.is_file():
+        target.unlink()
+    elif target.is_dir():
+        shutil.rmtree(target)
+    os.rename(source, target)
+
+
+def attach_libraries(game_dir):
+    """Games look for system libraries in libs/ beside app.elf; one shared copy serves them all."""
+    target = game_dir / "libs"
+    if target.is_symlink():
+        target.unlink()
+    elif target.is_dir():
+        shutil.rmtree(target)
+    try:
+        target.symlink_to(RUNTIME / "libs", target_is_directory=True)
+    except OSError:
+        shutil.copytree(RUNTIME / "libs", target)
+
+
+def convert(folder, report=None, relink=True):
+    """Converts a game folder. Returns (converted game folder, title, warnings)."""
+    with in_use(exclusive=True):
+        return convert_game(folder, report, relink)
+
+
+def convert_game(folder, report=None, relink=True):
+    report = report or Report()
+    if relink:
+        require_runtime()
+    game, executable = find_game(folder)
+    roms = ROMS.resolve()
+    if roms.is_relative_to(game):
+        raise AddonError("Choose the game's own folder, not a folder that contains /userdata/roms/ps5.")
+    existing = game.parent if game.name == "app0" and game.parent.suffix.lower() == ".ps5" else None
+    title, title_id = read_metadata(game, existing.stem if existing else game.name)
+    final = existing or ROMS / safe_name(title, title_id)
+    if final.resolve() == game:
+        raise AddonError(f"The converted game would replace this folder. Rename {game.name} first, then convert it.")
+    ROMS.mkdir(parents=True, exist_ok=True)
+    LOGS.mkdir(parents=True, exist_ok=True)
+    work_parent = final.parent if existing else ROMS
+    for stale in work_parent.glob(".anyps5-*"):
+        if time.time() - stale.stat().st_mtime > 86400:
+            shutil.rmtree(stale, ignore_errors=True)
+    work = Path(tempfile.mkdtemp(prefix=".anyps5-", dir=work_parent))
+    to_intel = needs_intel()
+    try:
+        with open(LOGS / "anyps5-convert.log", "w", encoding="utf-8") as log:
+            log.write(f"{title} [{title_id}] from {game}, AnyPS5 {runtime_version()}, to_intel={to_intel}\n")
+            staging, output = work / "input", work / "output"
+            staging.mkdir()
+            (output / "app0").mkdir(parents=True)
+            report.percent(2)
+            warnings = []
+            if relink:
+                main, arguments, warnings = stage_inputs(game, executable, staging, log, report)
+                report.percent(8)
+                report.message(f"Converting {title}" + (" for an Intel CPU" if to_intel else ""))
+                command = [RUNTIME / "relinker"] + (["--to-intel"] if to_intel else []) + arguments
+                code, tail = run_logged(command + [main, output / "app.elf"], log, report, cwd=staging)
+                if code != 0 or not (output / "app.elf").is_file():
+                    raise AddonError(f"AnyPS5 could not convert {title}.\n\n" + "\n".join(tail[-4:]))
+            report.percent(20)
+            if existing:
+                for old in list(game.rglob("*" + GUEST_SUFFIX)):
+                    old.unlink()
+                for module in (output / "app0").rglob("*"):
+                    if module.is_file():
+                        target = game / module.relative_to(output / "app0")
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        os.replace(module, target)
+                shutil.rmtree(output / "app0")
+            else:
+                copy_resources(game, output / "app0", report)
+                report.check()
+            (output / "anyps5-addon.json").write_text(json.dumps(
+                {"title": title, "titleId": title_id, "anyps5": runtime_version(), "toIntel": to_intel},
+                ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+            final.mkdir(exist_ok=True)
+            for item in sorted(output.iterdir()):
+                replace(item, final / item.name)
+            if relink:
+                os.chmod(final / "app.elf", 0o755)
+                attach_libraries(final)
+            for warning in warnings:
+                log.write(f"warning: {warning}\n")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    try:
+        add_to_gamelist(final, title)
+    except (OSError, ET.ParseError) as error:
+        warnings.append(f"The game list was left as it was ({error}), so the title may show as a folder name")
+    report.percent(100)
+    return final, title, warnings
+
+
+def all_games():
+    return [p for p in ROMS.iterdir() if p.suffix.lower() in (".ps5", ".zar", ".exfat", ".pkg")] if ROMS.is_dir() else []
+
+
+def converted_games():
+    if not ROMS.is_dir():
+        return []
+    return sorted(p for p in ROMS.glob("*.ps5") if (p / "app.elf").is_file())
+
+
+# ---------------------------------------------------------- EmulationStation
+
+def add_to_gamelist(game_dir, title):
+    if game_dir.parent.resolve() != ROMS.resolve():
+        return
+    path = ROMS / "gamelist.xml"
+    root = ET.parse(path).getroot() if path.is_file() and path.stat().st_size else ET.Element("gameList")
+    key = f"./{game_dir.name}"
+    entry = next((g for g in root.findall("game") if g.findtext("path") == key), None)
+    if entry is None:
+        entry = ET.SubElement(root, "game")
+        ET.SubElement(entry, "path").text = key
+        ET.SubElement(entry, "name").text = title
+    if not entry.findtext("image") and (game_dir / "app0/sce_sys/icon0.png").is_file():
+        image = entry.find("image")
+        if image is None:
+            image = ET.SubElement(entry, "image")
+        image.text = f"{key}/app0/sce_sys/icon0.png"
+    ET.indent(root)
+    temporary = path.with_suffix(".xml.new")
+    temporary.write_bytes(b'<?xml version="1.0"?>\n' + ET.tostring(root, encoding="utf-8") + b"\n")
+    os.replace(temporary, path)
+
+
+def refresh_game_list():
+    """Asks the running EmulationStation to reload; it does so once the file manager closes."""
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open("http://127.0.0.1:1234/reloadgames", timeout=3):
+            return True
+    except OSError:
+        return False
+
+
+# --------------------------------------------------------------------- launch
+
+SDL_KEYS = {
+    "b": "a", "a": "b", "x": "y", "y": "x", "l2": "lefttrigger", "r2": "righttrigger",
+    "l3": "leftstick", "r3": "rightstick", "pageup": "leftshoulder", "pagedown": "rightshoulder",
+    "start": "start", "select": "back", "up": "dpup", "down": "dpdown", "left": "dpleft",
+    "right": "dpright", "joystick1up": "lefty", "joystick1left": "leftx", "joystick2up": "righty",
+    "joystick2left": "rightx", "hotkey": "guide",
+}
+
+
+def find_pad_config(name, guid):
+    paths = [TMP / "es_input_players.cfg", ES_CONFIG / "es_input.cfg",
+             ROOT / "usr/share/emulationstation/es_input.cfg"]
+    configs = []
+    for path in paths:
+        try:
+            configs += ET.parse(path).getroot().findall("inputConfig")
+        except (OSError, ET.ParseError):
+            pass
+    for test in (lambda c: c.get("deviceGUID") == guid and c.get("deviceName") == name,
+                 lambda c: c.get("deviceGUID") == guid, lambda c: c.get("deviceName") == name):
+        for config in configs:
+            if config.get("type") == "joystick" and test(config):
+                return config
+    return None
+
+
+def sdl_mapping(name, guid):
+    """The controller as configured in EmulationStation, in SDL's mapping format."""
+    config = find_pad_config(name, guid)
+    if config is None:
+        return None
+    parts, used, hotkey = [guid, name.replace(",", "."), "platform:Linux"], set(), None
+    for item in config.findall("input"):
+        key, kind, number = item.get("name"), item.get("type"), item.get("id")
+        value = int(item.get("value") or 0)
+        target = SDL_KEYS.get(key)
+        if target is None:
+            continue
+        if kind == "button":
+            if key == "hotkey":
+                hotkey = number
+                continue
+            used.add(number)
+            parts.append(f"{target}:b{number}")
+        elif kind == "hat":
+            parts.append(f"{target}:h{number}.{value}")
+        elif kind == "axis":
+            if key.startswith("joystick"):
+                parts.append(f"{target}:a{number}{'~' if value > 0 else ''}")
+            elif target.startswith("dp"):
+                parts.append(f"{target}:{'-' if value < 0 else '+'}a{number}")
+            elif "trigger" in target:
+                parts.append(f"{target}:a{number}{'~' if value < 0 else ''}")
+            else:
+                parts.append(f"{target}:a{number}")
+    if hotkey is not None and hotkey not in used:
+        parts.append(f"guide:b{hotkey}")
+    return ",".join(parts) + ","
+
+
+def link_saves(game_dir):
+    """Points the game's save folders at /userdata/saves/ps5, so deleting a game keeps its saves."""
+    for name in SAVE_DIRS:
+        local, saved = game_dir / name, SAVES / game_dir.stem / name
+        if local.is_symlink() or local.exists():
+            if local.is_symlink():
+                Path(os.path.realpath(local)).mkdir(parents=True, exist_ok=True)
+            continue
+        saved.mkdir(parents=True, exist_ok=True)
+        try:
+            local.symlink_to(saved, target_is_directory=True)
+        except OSError:
+            pass
+
+
+def hotkeys(*arguments):
+    tool = shutil.which("hotkeygen")
+    if tool:
+        subprocess.run([tool, *arguments], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       timeout=10, check=False)
+
+
+def game_environment(options):
+    environment = dict(os.environ)
+    environment.update({
+        "HOME": str(USERDATA / "system"),
+        "ANYPS5_FULLSCREEN": "1",
+        "ANYPS5_LANGUAGE": "auto",
+        # EmulationStation numbers buttons without HIDAPI, and the mappings below use its numbers
+        "SDL_JOYSTICK_HIDAPI": "0",
+    })
+    mappings = []
+    for player in range(1, 5):
+        name, guid = options.get(f"p{player}name"), options.get(f"p{player}guid")
+        line = sdl_mapping(name, guid) if name and guid else None
+        if line and line not in mappings:
+            mappings.append(line)
+    if mappings:
+        environment["SDL_GAMECONTROLLERCONFIG"] = "\n".join(mappings)
+    return environment
+
+
+def launch_failed(text):
+    """EmulationStation shows this file when the command ends with 250."""
+    (TMP / "launch_error.log").write_text(text, encoding="utf-8")
+    print(text, file=sys.stderr)
+    return 250
+
+
+def game_files(rom):
+    """The folder with the game's own eboot.bin, for the emulators."""
+    return next((path for path in (rom / "app0", rom) if (path / "eboot.bin").is_file()), None)
+
+
+def installed(key):
+    return (EMULATORS_DIR / key / emulators.EMULATORS[key].program).is_file()
+
+
+def choose_emulator(wanted, rom):
+    wanted = emulators.ALIASES.get(wanted, wanted)
+    converted = (rom / "app.elf").is_file()
+    if wanted in emulators.EMULATORS:
+        name = emulators.EMULATORS[wanted].name
+        if not installed(wanted):
+            raise AddonError(f"{name} is not installed. Run the add-on's install.sh again while online.")
+        if rom.is_file() and rom.suffix.lower() not in emulators.EMULATORS[wanted].archives:
+            raise AddonError(f"{name} cannot open {rom.suffix} files.")
+        if rom.is_dir() and game_files(rom) is None:
+            raise AddonError(f"There is no eboot.bin in {rom.name}.")
+        return wanted
+    if converted:
+        if not (rom / "libs/libkernel.prx").is_file():
+            raise AddonError("The AnyPS5 libraries are missing. Run the add-on's install.sh again.")
+        return "anyps5"
+    # not converted: use the first emulator that can open the game as it is
+    for key, emulator in emulators.EMULATORS.items():
+        if installed(key) and (game_files(rom) if rom.is_dir() else rom.suffix.lower() in emulator.archives):
+            return key
+    raise AddonError("This PS5 game is not converted. Press F1 and open the AnyPS5 converter.")
+
+
+def use_x11(environment):
+    environment.pop("WAYLAND_DISPLAY", None)
+    if not environment.get("DISPLAY"):
+        sockets = sorted(Path("/tmp/.X11-unix").glob("X*"))
+        environment["DISPLAY"] = f":{sockets[0].name[1:]}" if sockets else ":0"
+
+
+def link_emulator_saves(key):
+    for name in emulators.EMULATORS[key].saves:
+        local, saved = EMULATORS_DIR / key / name, SAVES / key / name
+        if local.is_symlink():
+            saved.mkdir(parents=True, exist_ok=True)
+        elif not local.exists():
+            saved.mkdir(parents=True, exist_ok=True)
+            with contextlib.suppress(OSError):
+                local.symlink_to(saved, target_is_directory=True)
+
+
+def open_emulator(key):
+    """The emulator's own window, from the F1 menu."""
+    emulator = emulators.EMULATORS[key]
+    if not installed(key):
+        subprocess.run(["yad", "--title", emulator.name, "--center", "--borders=14", "--button=OK:0", "--text",
+                        f"{emulator.name} is not installed. Run the add-on's install.sh again while online."],
+                       check=False)
+        return 1
+    with in_use():
+        link_emulator_saves(key)
+        environment = {**os.environ, "HOME": str(USERDATA / "system"), **emulators.environment(key)}
+        use_x11(environment)
+        LOGS.mkdir(parents=True, exist_ok=True)
+        folder = EMULATORS_DIR / key
+        with open(LOGS / f"{key}.log", "wb") as log:
+            return subprocess.run([str(folder / emulator.window)], cwd=folder, env=environment, check=False,
+                                  stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT).returncode
+
+
+def launch(arguments):
+    with in_use():
+        return launch_game(arguments)
+
+
+def launch_game(arguments):
+    options, index = {}, 0
+    while index < len(arguments):
+        if arguments[index].startswith("-") and index + 1 < len(arguments):
+            options[arguments[index].lstrip("-")] = arguments[index + 1]
+            index += 2
+        else:
+            index += 1
+    rom = Path(options.get("rom", "/nonexistent"))
+    if not rom.exists():
+        return launch_failed("This PS5 game was not found.")
+    rom = rom.resolve()
+    try:
+        emulator = choose_emulator(options.get("emulator", ""), rom)
+    except AddonError as error:
+        return launch_failed(str(error))
+    settings = emulators.read_settings(BATOCERA_CONF, "ps5", options["rom"], emulator)
+    environment = game_environment(options)
+    if emulator == "anyps5":
+        folder, command = rom, [str(rom / "app.elf")]
+        if not os.access(command[0], os.X_OK):
+            os.chmod(command[0], 0o755)
+        link_saves(folder)
+        environment.update({emulators.ANYPS5_VARIABLES[name]: value for name, value in settings.items()})
+    else:
+        folder = EMULATORS_DIR / emulator
+        link_emulator_saves(emulator)
+        command = emulators.command(emulator, folder, game_files(rom) or rom, settings,
+                                    cpu_info()[0] == "AuthenticAMD")
+        environment.update(emulators.environment(emulator))
+        use_x11(environment)
+    environment.update({key: value for key, value in read_conf().items()
+                        if key.startswith(("ANYPS5_", "APS5_", "SDL_"))})
+    LOGS.mkdir(parents=True, exist_ok=True)
+    log_path = LOGS / "anyps5.log"
+    process = None
+
+    def forward(*_):
+        if process is not None and process.poll() is None:
+            process.terminate()
+
+    signal.signal(signal.SIGTERM, forward)
+    with open(log_path, "wb") as log:
+        process = subprocess.Popen(command, cwd=folder, env=environment,
+                                   stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+        RUN.write_text(json.dumps({"pid": process.pid, "game": str(folder), "stopped": False}))
+        try:
+            hotkeys("--new-context", "anyps5",
+                    json.dumps({"exit": f"{sys.executable} {HOME / 'anyps5.py'} stop"}))
+            code = process.wait()
+        finally:
+            hotkeys("--default-context")
+            try:
+                stopped = json.loads(RUN.read_text()).get("stopped", False)
+            except (OSError, ValueError):
+                stopped = False
+            RUN.unlink(missing_ok=True)
+    if code == 0 or stopped or code == -signal.SIGTERM:
+        return 0
+    ended = f"signal {-code}" if code < 0 else f"exit code {code}"
+    lines = [line.strip() for line in log_path.read_text(errors="replace").splitlines()]
+    # the run report and the CPU summary are printed on every run
+    lines = [line for line in lines if line and not line.startswith("[run-report]") and "host CPU" not in line]
+    reason = f"{lines[-1][:300]} ({ended})" if lines else ended
+    return launch_failed(f"The game stopped: {reason}\n\nFull log: {log_path}")
+
+
+def stop():
+    try:
+        state = json.loads(RUN.read_text())
+        pid = int(state["pid"])
+        running = Path(os.readlink(f"/proc/{pid}/cwd")) == Path(state["game"])
+    except (OSError, ValueError, KeyError):
+        return 0
+    if not running:
+        return 0
+    state["stopped"] = True
+    RUN.write_text(json.dumps(state))
+    try:
+        os.kill(pid, signal.SIGTERM)
+        for _ in range(50):
+            time.sleep(0.1)
+            if not RUN.exists():
+                return 0
+        os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    return 0
+
+
+# ------------------------------------------------------------ system symlinks
+
+def theme_folders():
+    found = {}
+    for parent in (ROOT / "usr/share/emulationstation/themes", USERDATA / "themes", ES_CONFIG / "themes"):
+        if parent.is_dir():
+            for theme in sorted(parent.iterdir()):
+                if theme.is_dir() and not theme.name.startswith("."):
+                    found[theme.resolve()] = theme.name
+    return found
+
+
+def add_artwork(report=None):
+    """Adds PS5 artwork to every installed theme that has none. Returns {theme: files added}."""
+    import themes
+    art, results = themes.Art(HOME), {}
+    for theme, name in theme_folders().items():
+        if report:
+            report.check()
+            report.message(f"Adding PS5 artwork to {name}")
+        try:
+            results[name] = themes.install(theme, art, ART_CACHE / name)
+        except (OSError, ValueError) as error:
+            print(f"{name}: {error}", file=sys.stderr)
+    return results
+
+
+def remove_artwork():
+    import themes
+    for theme, name in theme_folders().items():
+        themes.uninstall(theme, ART_CACHE / name)
+
+
+def make_links(links):
+    """Returns how many links were created. Files that are not ours are left alone."""
+    created = 0
+    for target, name in links.items():
+        source = HOME / name
+        if target.is_symlink() and os.readlink(target) == str(source):
+            continue
+        if target.is_symlink() and os.readlink(target).startswith(f"{HOME}/"):
+            target.unlink()
+        if target.is_symlink() or target.exists():
+            print(f"left alone, not ours: {target}", file=sys.stderr)
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            target.symlink_to(source)
+        except OSError as error:
+            print(f"could not link {target}: {error}", file=sys.stderr)
+            continue
+        created += 1
+    return created
+
+
+def link():
+    make_links({ROOT / path: name for path, name in LINKS.items()})
+    # the rest can take a while, and must not hold up the boot
+    subprocess.Popen([sys.executable, str(HOME / "anyps5.py"), "maintain"], start_new_session=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return 0
+
+
+def maintain():
+    """Background work at boot: theme artwork, then AnyPS5 updates."""
+    with open(HOME / ".maintain", "w") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return 0
+        added = add_artwork()
+        if sum(added.values()) and all_games():
+            # EmulationStation may have loaded the theme before the artwork was there
+            for _ in range(60):
+                if refresh_game_list():
+                    break
+                time.sleep(2)
+        if read_conf().get("AUTO_UPDATE", "yes").lower() not in ("0", "no", "off", "false"):
+            auto_update()
+    return 0
+
+
+def unlink():
+    for path, name in LINKS.items():
+        target = ROOT / path
+        if target.is_symlink() and os.readlink(target) == str(HOME / name):
+            target.unlink()
+    return 0
+
+
+def linked():
+    return all((ROOT / path).is_symlink() and os.readlink(ROOT / path) == str(HOME / name)
+               for path, name in LINKS.items())
+
+
+# ---------------------------------------------------------------------- setup
+
+def check_system():
+    """[(level, text)] with level ok, warn or bad."""
+    results = []
+    machine = os.uname().machine
+    results.append(("ok" if machine == "x86_64" else "bad", f"CPU type: {machine}"))
+    if machine == "x86_64":
+        vendor, flags = cpu_info()
+        missing = [flag for flag in CPU_FLAGS if flag not in flags]
+        results.append(("bad", "CPU is missing: " + ", ".join(missing)) if missing
+                       else ("ok", "CPU has AVX2 and the other instructions games use"))
+        if vendor != "AuthenticAMD":
+            results.append(("warn", "Intel CPU: games are converted with --to-intel, and some will not run"))
+    try:
+        version = os.confstr("CS_GNU_LIBC_VERSION").split()[-1]
+        good = tuple(map(int, version.split(".")[:2])) >= (2, 38)
+        results.append(("ok" if good else "bad", f"glibc {version}" + ("" if good else ", 2.38 is needed: update Batocera")))
+    except (AttributeError, ValueError, OSError):
+        results.append(("warn", "glibc version unknown"))
+    folders = [ROOT / p for p in ("usr/lib", "usr/lib64", "lib", "usr/lib/x86_64-linux-gnu")]
+    stdcxx = next((d / "libstdc++.so.6" for d in folders if (d / "libstdc++.so.6").exists()), None)
+    if stdcxx is None:
+        results.append(("warn", "C++ library not found"))
+    else:
+        good = b"GLIBCXX_3.4.31\0" in stdcxx.read_bytes()
+        results.append(("ok", "C++ library is recent enough") if good
+                       else ("bad", "C++ library is too old: update Batocera"))
+    vulkan = any((d / "libvulkan.so.1").exists() for d in folders)
+    results.append(("ok", "Vulkan is present") if vulkan else ("bad", "Vulkan (libvulkan.so.1) is missing"))
+    if not Path("/dev/udmabuf").exists():
+        results.append(("warn", "/dev/udmabuf is missing: AMD and Intel graphics may be slower or fail"))
+    return results
+
+
+def download(url, target, report):
+    report.message(f"Downloading {target.name}")
+    command = ["curl", "-fL", "--retry", "3", "--connect-timeout", "20", "-sS", "-o", str(target), url]
+    process = subprocess.Popen(command, stderr=subprocess.PIPE)
+    try:
+        while process.poll() is None:
+            report.check()
+            time.sleep(0.2)
+    except BaseException:
+        process.kill()
+        process.wait()
+        raise
+    if process.returncode:
+        raise AddonError(f"Download failed: {process.stderr.read().decode(errors='replace').strip()}")
+
+
+def sha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as file:
+        while chunk := file.read(1024 * 1024):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def latest_release(repo=REPO):
+    request = urllib.request.Request(LATEST_API.format(repo), headers={"User-Agent": "anyps5-batocera"})
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            data = json.load(response)
+    except (OSError, ValueError) as error:
+        raise AddonError(f"Could not ask GitHub for the latest release of {repo}: {error}") from error
+    version = data.get("tag_name", "")
+    if not re.fullmatch(r"[0-9A-Za-z._-]+", version):
+        raise AddonError(f"GitHub returned no usable release of {repo}.")
+    digests = {a.get("name"): (a.get("digest") or "").removeprefix("sha256:") for a in data.get("assets", [])}
+    return version, digests
+
+
+def check_runtime(folder, version):
+    """Refuses a release this Batocera is too old for. Some releases were built for newer systems."""
+    code = subprocess.run([str(folder / "relinker"), "--version"], stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL, check=False).returncode
+    if code != 0:
+        raise AddonError(f"The AnyPS5 {version} converter does not run on this computer.")
+    check_glibc((folder / "libs").glob("*.prx"), f"AnyPS5 {version}")
+
+
+def check_glibc(files, name):
+    needed = 0
+    for path in files:
+        for minor in re.findall(rb"\0GLIBC_2\.(\d+)(?=\0)", path.read_bytes()):
+            needed = max(needed, int(minor))
+    have = os.confstr("CS_GNU_LIBC_VERSION").split()[-1]
+    if needed > int(have.split(".")[1]):
+        raise AddonError(f"{name} needs glibc 2.{needed} and this Batocera has {have}, "
+                         "so it was not installed. Update Batocera to use it.")
+
+
+def setup_emulator(key, update=False, report=None, local=None, release=None):
+    """Installs or updates one emulator, keeping the files it wrote itself. Returns (version, changed)."""
+    report = report or Report()
+    emulator, folder = emulators.EMULATORS[key], EMULATORS_DIR / key
+    record = folder / ".anyps5-addon.json"
+    try:
+        state = json.loads(record.read_text())
+    except (OSError, ValueError):
+        state = {"version": "", "files": []}
+    if state["version"] and installed(key) and not update:
+        return state["version"], False
+    if update:
+        version, digests = release or latest_release(emulator.repo)
+        asset = next((name for name in digests if emulator.pattern.fullmatch(name or "")), None)
+        digest = digests.get(asset, "")
+    else:
+        version, asset, digest = emulator.tag, emulator.asset, emulator.digest
+    if version == state["version"]:
+        return version, False
+    if not asset or not re.fullmatch(r"[0-9a-f]{64}", digest or ""):
+        raise AddonError(f"{emulator.name} {version} has no Linux download with a checksum.")
+    EMULATORS_DIR.mkdir(parents=True, exist_ok=True)
+    if shutil.disk_usage(EMULATORS_DIR).free < 1024 ** 3:
+        raise AddonError(f"At least 1 GB of free space is needed to install {emulator.name}.")
+    work = Path(tempfile.mkdtemp(prefix=".setup-", dir=EMULATORS_DIR))
+    try:
+        if local and (Path(local) / asset).is_file():
+            shutil.copyfile(Path(local) / asset, work / asset)
+        else:
+            download(f"https://github.com/{emulator.repo}/releases/download/{version}/{asset}", work / asset, report)
+        if sha256(work / asset) != digest:
+            raise AddonError(f"{asset} does not match its published checksum, so it was not installed.")
+        fresh = work / "fresh"
+        fresh.mkdir()
+        with tarfile.open(work / asset) as archive:
+            archive.extractall(fresh, filter="data")
+        if not (fresh / emulator.program).is_file():
+            raise AddonError(f"The {emulator.name} download has an unexpected layout.")
+        files = [p for p in sorted(fresh.rglob("*")) if p.is_symlink() or p.is_file()]
+        check_glibc((p for p in files if not p.is_symlink() and magic(p) == ELF_MAGIC), f"{emulator.name} {version}")
+        if key.startswith("kyty"):
+            # the launcher window needs Brotli, which neither Batocera nor the download has
+            for library in HOME.glob("libbrotli*.so.1"):
+                if not (fresh / "lib" / library.name).exists():
+                    shutil.copyfile(library, fresh / "lib" / library.name)
+                    files.append(fresh / "lib" / library.name)
+        for program in {emulator.program, emulator.window}:
+            os.chmod(fresh / program, 0o755)
+        names = [str(p.relative_to(fresh)) for p in files]
+        with in_use(exclusive=True):
+            folder.mkdir(exist_ok=True)
+            for old in set(state["files"]) - set(names):
+                with contextlib.suppress(OSError):
+                    (folder / old).unlink()
+            for name in names:
+                (folder / name).parent.mkdir(parents=True, exist_ok=True)
+                os.replace(fresh / name, folder / name)
+            record.write_text(json.dumps({"version": version, "files": names}))
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    return version, True
+
+
+def setup_emulators(update=False, report=None, local=None):
+    """Installs every emulator; one that fails does not stop the others. Returns lines to show."""
+    lines = []
+    for key, emulator in emulators.EMULATORS.items():
+        try:
+            version, changed = setup_emulator(key, update, report, local)
+            lines.append(f"{emulator.name} {version} " + ("installed" if changed else "is already installed"))
+        except (AddonError, OSError, tarfile.TarError) as error:
+            lines.append(f"{emulator.name}: {error}")
+    return lines
+
+
+def reconvert_all(log):
+    for game in converted_games():
+        try:
+            convert(game)
+            log(f"converted again: {game.name}")
+        except (AddonError, OSError) as error:
+            log(f"kept as it was: {game.name}: {error}")
+
+
+def auto_update():
+    LOGS.mkdir(parents=True, exist_ok=True)
+    path = LOGS / "anyps5-update.log"
+    if path.is_file() and path.stat().st_size > 200_000:
+        path.unlink()
+
+    def log(text):
+        with open(path, "a", encoding="utf-8") as file:
+            file.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {text}\n")
+
+    auto_update_anyps5(log)
+    for key, emulator in emulators.EMULATORS.items():
+        skipped = EMULATORS_DIR / f"{key}.skipped"
+        try:
+            release = latest_release(emulator.repo)
+            if not installed(key) or (skipped.is_file() and skipped.read_text().strip() == release[0]):
+                continue
+            version, changed = setup_emulator(key, True, Quiet(), release=release)
+            if changed:
+                log(f"{emulator.name} updated to {version}")
+        except (AddonError, OSError, tarfile.TarError) as error:
+            log(f"{emulator.name} not updated: {error}")
+            if "glibc" in str(error):
+                skipped.write_text(release[0] + "\n")
+
+
+def auto_update_anyps5(log):
+    for attempt in range(10):
+        try:
+            version, digests = latest_release()
+            break
+        except AddonError as error:
+            problem = error
+            time.sleep(0 if attempt == 9 else 30)
+    else:
+        log(str(problem))
+        return
+    if not runtime_version() or version_key(version) <= version_key(runtime_version()):
+        return
+    if SKIPPED.is_file() and SKIPPED.read_text().strip() == version:
+        return
+    before = runtime_version()
+    try:
+        setup(True, report=Quiet(), release=(version, digests))
+    except (AddonError, OSError, tarfile.TarError) as error:
+        log(f"{version} not installed: {error}")
+        if "glibc" in str(error):
+            SKIPPED.write_text(version + "\n")
+        return
+    log(f"AnyPS5 updated from {before} to {version}")
+    reconvert_all(log)
+
+
+class Quiet(Report):
+    def message(self, text):
+        pass
+
+
+def version_key(version):
+    return [int(part) for part in re.findall(r"\d+", version)]
+
+
+def rollback():
+    """Swaps back to the previous AnyPS5 and keeps automatic updates away from the one that was left."""
+    if not (PREVIOUS / "VERSION").is_file():
+        raise AddonError("There is no earlier AnyPS5 version to go back to.")
+    with in_use(exclusive=True):
+        SKIPPED.write_text(runtime_version() + "\n")
+        swap = HOME / "runtime.swap"
+        os.rename(RUNTIME, swap)
+        os.rename(PREVIOUS, RUNTIME)
+        os.rename(swap, PREVIOUS)
+    return runtime_version()
+
+
+def setup(update=False, report=None, local=None, release=None):
+    """Installs the official AnyPS5 converter and Linux libraries. Returns (version, changed)."""
+    report = report or Report()
+    version, digests = release or (latest_release() if update else (PINNED, PINNED_SHA256))
+    if runtime_version() == version or (not update and runtime_version()):
+        return runtime_version(), False
+    names = (f"relinker-{version}", f"prx-linux-{version}.tar.gz")
+    missing = [name for name in names if not re.fullmatch(r"[0-9a-f]{64}", digests.get(name) or "")]
+    if missing:
+        raise AddonError(f"AnyPS5 {version} has no checksum for {', '.join(missing)}, so it was not installed.")
+    HOME.mkdir(parents=True, exist_ok=True)
+    if shutil.disk_usage(HOME).free < 1024 ** 3:
+        raise AddonError("At least 1 GB of free space is needed to install AnyPS5.")
+    work = Path(tempfile.mkdtemp(prefix=".setup-", dir=HOME))
+    try:
+        for name in names:
+            if local and (Path(local) / name).is_file():
+                report.message(f"Using {name} from the installer folder")
+                shutil.copyfile(Path(local) / name, work / name)
+            else:
+                download(f"{DOWNLOADS}/{version}/{name}", work / name, report)
+            if sha256(work / name) != digests[name]:
+                raise AddonError(f"{name} does not match its published checksum, so it was not installed.")
+        report.message("Unpacking the libraries")
+        fresh = work / "runtime"
+        fresh.mkdir()
+        with tarfile.open(work / names[1]) as archive:
+            archive.extractall(fresh, filter="data")
+        shutil.move(work / names[0], fresh / "relinker")
+        os.chmod(fresh / "relinker", 0o755)
+        if not (fresh / "libs/libkernel.prx").is_file():
+            raise AddonError("The AnyPS5 library archive has an unexpected layout.")
+        (fresh / "VERSION").write_text(version + "\n")
+        check_runtime(fresh, version)
+        with in_use(exclusive=True):
+            if PREVIOUS.exists():
+                os.rename(PREVIOUS, work / "old")
+            if RUNTIME.exists():
+                os.rename(RUNTIME, PREVIOUS)
+            os.rename(fresh, RUNTIME)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    return version, True
+
+
+def main(arguments):
+    command, rest = (arguments[0], arguments[1:]) if arguments else ("", [])
+    try:
+        if command in ("convert", "reconvert") and len(rest) == 1:
+            final, _, warnings = convert(rest[0])
+            for warning in warnings:
+                print("Warning:", warning)
+            print(f"Done: {final}")
+            refresh_game_list()
+            return 0
+        if command == "launch":
+            return launch(rest)
+        if command == "open" and rest and rest[0] in emulators.EMULATORS:
+            return open_emulator(rest[0])
+        if command == "stop":
+            return stop()
+        if command == "setup":
+            local = rest[rest.index("--local") + 1] if "--local" in rest else None
+            version, changed = setup("--update" in rest, local=local)
+            print(f"AnyPS5 {version} " + ("installed" if changed else "is already installed"))
+            print("\n".join(setup_emulators("--update" in rest, local=local)))
+            return 0
+        if command == "link":
+            return link()
+        if command == "maintain":
+            return maintain()
+        if command == "artwork":
+            if rest == ["--remove"]:
+                remove_artwork()
+            else:
+                for name, count in add_artwork().items():
+                    print(f"{name}: " + (f"{count} PS5 files added" if count else "nothing to add"))
+            return 0
+        if command == "rollback":
+            print(f"Back to AnyPS5 {rollback()}")
+            return 0
+        if command == "unlink":
+            return unlink()
+        if command == "status":
+            print("started" if linked() else "stopped")
+            return 0
+        if command == "check":
+            results = check_system()
+            for level, text in results:
+                print(f"[{level:^4}] {text}")
+            return 1 if any(level == "bad" for level, _ in results) else 0
+    except AddonError as error:
+        print(error, file=sys.stderr)
+        return 1
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True
+    sys.exit(main(sys.argv[1:]))

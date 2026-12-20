@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+# AnyPS5 converter window for Batocera's F1 applications menu.
+# SPDX-License-Identifier: GPL-2.0-only
+from __future__ import annotations
+
+import html
+import os
+import subprocess
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import anyps5  # noqa: E402
+
+ICON = str(anyps5.HOME / "anyps5.png")
+BASE = ["yad", "--title=AnyPS5 converter", f"--window-icon={ICON}", "--center", "--borders=14"]
+
+
+def yad(*arguments, text=None):
+    result = subprocess.run([*BASE, *arguments], input=text, text=True, stdout=subprocess.PIPE, check=False)
+    return result.returncode, result.stdout.strip("\n")
+
+
+def show(title, body, icon="dialog-information"):
+    yad(f"--image={icon}", "--width=720", "--height=200", "--fixed", "--button=OK:0",
+        f"--text=<b>{html.escape(title)}</b>\n\n{html.escape(body)}")
+
+
+def ask(title, body, yes):
+    code, _ = yad("--image=dialog-question", "--width=620", "--button=Cancel:1", f"--button={yes}:0",
+                  f"--text=<b>{html.escape(title)}</b>\n\n{html.escape(body)}")
+    return code == 0
+
+
+class Window(anyps5.Report):
+    """A yad progress window; closing it or pressing Cancel stops the work."""
+
+    def __init__(self, heading):
+        self.process = subprocess.Popen(
+            [*BASE, "--progress", "--width=620", "--auto-close", "--button=Cancel:1",
+             f"--text=<b>{html.escape(heading)}</b>"], stdin=subprocess.PIPE, text=True)
+        self.last = -1
+
+    def send(self, line):
+        try:
+            self.process.stdin.write(line + "\n")
+            self.process.stdin.flush()
+        except OSError:
+            raise anyps5.Cancelled from None
+
+    def message(self, text):
+        self.send("# " + " ".join(text.split()))
+
+    def percent(self, value):
+        value = min(int(value), 99)
+        if value != self.last:
+            self.last = value
+            self.send(str(value))
+
+    def check(self):
+        if self.process.poll() is not None:
+            raise anyps5.Cancelled
+
+    def close(self):
+        if self.process.poll() is None:
+            self.process.terminate()
+        self.process.wait()
+        try:
+            self.process.stdin.close()
+        except OSError:
+            pass
+
+
+def working(heading, action):
+    """Runs action(window); returns its result, or None after showing why there is none."""
+    window = Window(heading)
+    try:
+        result = action(window)
+    except anyps5.Cancelled:
+        window.close()
+        show("Cancelled", "The unfinished work was removed.")
+        return None
+    except (anyps5.AddonError, OSError) as error:
+        window.close()
+        show("That did not work", f"{error}\n\nLog: {anyps5.LOGS / 'anyps5-convert.log'}", "dialog-error")
+        return None
+    window.close()
+    return result
+
+
+def convert(folder, relink=True):
+    heading = "Converting a PS5 game" if relink else "Adding a PS5 game"
+    result = working(heading, lambda window: anyps5.convert(folder, window, relink))
+    if result is None:
+        return
+    final, title, warnings = result
+    anyps5.refresh_game_list()
+    body = f"{title} is in:\n{final}\n\nClose the file manager and look under PlayStation 5."
+    if warnings:
+        body += "\n\nNotes:\n" + "\n".join(warnings[:10])
+    show("Conversion finished" if relink else "Game added", body)
+
+
+def choose_and_add():
+    choose_and_convert(relink=False)
+
+
+def choose_and_convert(relink=True):
+    start = anyps5.USERDATA / "roms"
+    code, folder = yad("--file", "--directory", "--width=900", "--height=600", f"--filename={start}/",
+                       "--text=Choose the folder of an extracted, decrypted PS5 game (the one with eboot.bin)")
+    if code == 0 and folder:
+        convert(folder, relink)
+
+
+def reconvert():
+    games = anyps5.converted_games()
+    if not games:
+        show("No converted games yet", "Convert a game first.")
+        return
+    rows = [value for game in games for value in ("FALSE", game.stem, str(game))]
+    code, chosen = yad("--list", "--checklist", "--width=760", "--height=460", "--separator=", "--print-column=3",
+                       "--hide-column=3", "--column=:CHK", "--column=Game", "--column=Path",
+                       "--no-markup", "--text=Choose the games to convert again. Saves are kept.", *rows)
+    chosen = [line for line in chosen.splitlines() if line]
+    if code != 0 or not chosen:
+        return
+
+    def run(window):
+        done, failed = [], []
+        for game in chosen:
+            try:
+                done.append(anyps5.convert(game, window)[1])
+            except anyps5.AddonError as error:
+                failed.append(f"{os.path.basename(game)}: {error}")
+        return done, failed
+
+    result = working("Converting again", run)
+    if result is not None:
+        done, failed = result
+        body = "Converted: " + (", ".join(done) or "none")
+        if failed:
+            body += "\n\nFailed:\n" + "\n\n".join(failed)
+        show("Finished", body, "dialog-warning" if failed else "dialog-information")
+
+
+def update():
+    if not ask("Update AnyPS5 and the emulators?", f"AnyPS5 installed: {anyps5.runtime_version() or 'none'}\n\n"
+               "This downloads the newest official releases (up to 350 MB). A newer release can fix some games "
+               "and break others.", "Update"):
+        return
+    def run(window):
+        try:
+            version, changed = anyps5.setup(True, window)
+            lines = [f"AnyPS5 {version} " + ("installed. Now choose “Convert games again” so your games use it."
+                                             if changed else "is already installed")]
+        except anyps5.AddonError as error:
+            lines = [str(error)]
+        return lines + anyps5.setup_emulators(True, window)
+
+    result = working("Updating", run)
+    if result is not None:
+        show("Finished", "\n\n".join(result))
+
+
+def go_back():
+    current = anyps5.runtime_version() or "none"
+    if not (anyps5.PREVIOUS / "VERSION").is_file():
+        show("Nothing to go back to", f"AnyPS5 {current} is the only version installed.")
+        return
+    earlier = (anyps5.PREVIOUS / "VERSION").read_text().strip()
+    if ask(f"Go back to AnyPS5 {earlier}?", f"You are using {current}. Automatic updates will skip {current} "
+           "and continue with the release after it.", "Go back"):
+        anyps5.rollback()
+        show(f"AnyPS5 {earlier} is in use", "Now choose “Convert games again” so your games use it.")
+
+
+def artwork():
+    result = working("Adding PS5 artwork to your themes", anyps5.add_artwork)
+    if result is None:
+        return
+    anyps5.refresh_game_list()
+    show("Themes are ready", "\n".join(f"{name}: " + (f"{count} files added" if count else "nothing to add")
+                                       for name, count in result.items()) or "No themes found.")
+
+
+def check():
+    marks = {"ok": "OK     ", "warn": "NOTE   ", "bad": "PROBLEM"}
+    lines = [f"AnyPS5 {anyps5.runtime_version() or 'not installed'}", ""]
+    lines += [f"{marks[level]}  {text}" for level, text in anyps5.check_system()]
+    yad("--text-info", "--width=760", "--height=360", "--fontname=Monospace 11", "--button=Close:0",
+        text="\n".join(lines))
+
+
+def show_log():
+    path = anyps5.LOGS / "anyps5.log"
+    if not path.is_file():
+        show("No log yet", "The log is written when you start a converted game.")
+        return
+    with open(path, "rb") as file:
+        file.seek(max(0, path.stat().st_size - 200_000))
+        text = file.read().decode(errors="replace")
+    yad("--text-info", "--tail", "--wrap", "--width=1000", "--height=640", "--button=Close:0", text=text)
+
+
+ACTIONS = {
+    "Convert a game folder": choose_and_convert,
+    "Add a game without converting (for the emulators)": choose_and_add,
+    "Convert games again": reconvert,
+    "Show the last game log": show_log,
+    "Check this computer": check,
+    "Add PS5 artwork to my themes": artwork,
+    "Update AnyPS5 and the emulators": update,
+    "Go back to the previous AnyPS5": go_back,
+}
+
+
+def main():
+    if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
+        display = subprocess.run(["getLocalXDisplay"], stdout=subprocess.PIPE, text=True, check=False).stdout.strip()
+        os.environ["DISPLAY"] = display or ":0"
+    if len(sys.argv) > 1:
+        convert(sys.argv[1])
+        return
+    while True:
+        rows = list(ACTIONS)
+        code, choice = yad("--list", "--no-headers", f"--image={ICON}", "--width=640", "--height=380", "--separator=",
+                           "--column=Action", "--button=Close:1", "--button=Open:0",
+                           "--text=Convert decrypted PS5 games so they run on this PC.", *rows)
+        if code != 0:
+            return
+        if choice in ACTIONS:
+            ACTIONS[choice]()
+
+
+if __name__ == "__main__":
+    main()

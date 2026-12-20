@@ -1,0 +1,8 @@
+[Desktop Entry]
+Version=1.0
+Icon=/usr/share/icons/batocera/anyps5.png
+Exec=/usr/bin/anyps5-converter
+Terminal=false
+Type=Application
+Categories=Game;batocera.linux;
+Name=AnyPS5 converter

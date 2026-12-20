@@ -1,0 +1,8 @@
+[Desktop Entry]
+Version=1.0
+Icon=/usr/share/icons/batocera/kytyps5.png
+Exec=python3 /userdata/system/anyps5/anyps5.py open kytyps5
+Terminal=false
+Type=Application
+Categories=Game;batocera.linux;
+Name=KytyPS5

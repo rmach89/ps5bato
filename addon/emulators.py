@@ -179,7 +179,7 @@ def systems_xml():
     <path>/userdata/roms/ps5</path>
     <extension>.ps5 .zar .exfat .pkg</extension>
     <command>python3 /userdata/system/anyps5/anyps5.py launch %CONTROLLERSCONFIG% -rom %ROM% -emulator %EMULATOR%</command>
-    <platform>ps5, ps4</platform>
+    <platform>ps5</platform>
     <theme>ps5</theme>
     <emulators>
 {cores}

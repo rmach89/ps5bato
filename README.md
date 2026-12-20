@@ -62,12 +62,6 @@ places. A theme's own PS5 artwork is never replaced. After installing a theme, c
 **Add PS5 artwork to my themes**, or restart. Replace the `ps5-*` files in `/userdata/system/anyps5` to use
 other pictures.
 
-## Scraping
-
-ScreenScraper has PlayStation 5, but Batocera's scraper does not ask for it yet. Until it does, PS5 games are
-looked up as PS4 games: games released on both consoles are found, usually with PS4 box art, and PS5-only games
-are not. When Batocera adds PS5 under the name `ps5`, both will be searched without changing anything here.
-
 ## Where things are
 
 | What | Where |

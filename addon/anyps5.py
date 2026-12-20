@@ -823,6 +823,8 @@ def game_environment(options, emulator):
         "ANYPS5_FULLSCREEN": "1",
         "ANYPS5_LANGUAGE": "auto",
     })
+    # a dump holds the whole game, so every PlayGo chunk is there; anyps5.conf can say otherwise
+    environment.setdefault("APS5_PLAYGO_UNLISTED_CHUNKS", "installed")
     if emulator not in ("kytyps5", "kytyplus"):
         # EmulationStation numbers buttons without HIDAPI, and the mappings below use its numbers.
         # Kyty needs HIDAPI for the DualSense's haptics and light bar.

@@ -353,6 +353,12 @@ def main():
     if len(sys.argv) > 1:
         convert(sys.argv[1])
         return
+    try:
+        # game folders that were copied in since the last boot
+        if anyps5.tidy_games():
+            anyps5.refresh_game_list()
+    except (OSError, ValueError, anyps5.ET.ParseError):
+        pass
     while True:
         rows = list(ACTIONS)
         picture = side_picture()

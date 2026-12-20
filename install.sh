@@ -17,6 +17,7 @@ if [ "${1:-}" = "--uninstall" ]; then
     batocera-services stop anyps5 || true
     batocera-services disable anyps5
     python3 "$ADDON/anyps5.py" artwork --remove || true
+    python3 "$ADDON/anyps5.py" tidy --remove || true
     for name in $ES_FILES; do
         if [ "$(readlink "$ES_CONFIG/$name" 2>/dev/null)" = "$ADDON/$name" ] || cmp -s "$ES_CONFIG/$name" "$ADDON/$name"; then
             rm -f "$ES_CONFIG/$name"
@@ -34,7 +35,9 @@ if [ "$(uname -m)" != x86_64 ]; then
     exit 1
 fi
 
-mkdir -p "$ADDON" "$SERVICES" "$ES_CONFIG" /userdata/roms/ps5 /userdata/saves/ps5
+mkdir -p "$ADDON" "$SERVICES" "$ES_CONFIG" /userdata/saves/ps5
+# the PS5 folder may be a link to a drive that is not connected right now
+[ -L /userdata/roms/ps5 ] || mkdir -p /userdata/roms/ps5
 
 for file in "$HERE"/addon/*; do
     name=$(basename "$file")

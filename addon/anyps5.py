@@ -11,6 +11,7 @@ anyps5.py setup [--update]         download the AnyPS5 converter and libraries
 anyps5.py link | unlink | status   manage the system symlinks (called by the service)
 anyps5.py artwork [--remove]       add PS5 artwork to the installed themes
 anyps5.py scrape [game ...]         get artwork and details for PS5 games
+anyps5.py tidy [--remove]          show game folders that were copied in as one game each
 anyps5.py rollback                 go back to the AnyPS5 version used before the last update
 anyps5.py check                    check this machine against AnyPS5's requirements
 """
@@ -37,6 +38,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import emulators  # noqa: E402
+import kyty_settings  # noqa: E402
 import scraper  # noqa: E402
 
 USERDATA = Path(os.environ.get("ANYPS5_USERDATA", "/userdata"))
@@ -426,8 +428,10 @@ def convert_game(folder, report=None, relink=True):
     existing = game.parent if game.name == "app0" and game.parent.suffix.lower() == ".ps5" else None
     title, title_id = read_metadata(game, existing.stem if existing else game.name)
     final = existing or ROMS / safe_name(title, title_id)
-    if final.resolve() == game:
+    if final.resolve() == game and not is_our_link(final):
         raise AddonError(f"The converted game would replace this folder. Rename {game.name} first, then convert it.")
+    if ROMS.is_symlink() and not ROMS.exists():
+        raise AddonError("The drive with your PS5 games (/userdata/roms/ps5) is not connected.")
     ROMS.mkdir(parents=True, exist_ok=True)
     LOGS.mkdir(parents=True, exist_ok=True)
     work_parent = final.parent if existing else ROMS
@@ -468,6 +472,8 @@ def convert_game(folder, report=None, relink=True):
             (output / "anyps5-addon.json").write_text(json.dumps(
                 {"title": title, "titleId": title_id, "anyps5": runtime_version(), "toIntel": to_intel},
                 ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+            if is_our_link(final):
+                final.unlink()
             final.mkdir(exist_ok=True)
             for item in sorted(output.iterdir()):
                 replace(item, final / item.name)
@@ -487,33 +493,144 @@ def convert_game(folder, report=None, relink=True):
 
 
 def all_games():
-    return [p for p in ROMS.iterdir() if p.suffix.lower() in (".ps5", ".zar", ".exfat", ".pkg")] if ROMS.is_dir() else []
+    if not ROMS.is_dir():
+        return []
+    return [p for p in ROMS.iterdir() if p.suffix.lower() in (".ps5", *emulators.ARCHIVES)
+            or p.suffix.lower() in emulators.PROGRAMS and p.is_file()]
 
 
 def converted_games():
     if not ROMS.is_dir():
         return []
-    return sorted(p for p in ROMS.glob("*.ps5") if (p / "app.elf").is_file())
+    return sorted(p for p in ROMS.glob("*.ps5") if (p / "app.elf").is_file() and not p.is_symlink())
+
+
+# ------------------------------------------------- game folders copied in as they are
+def is_our_link(path):
+    """The links made below are relative, unlike the ones people make."""
+    return path.is_symlink() and not os.path.isabs(os.readlink(path))
+
+
+def plain_games():
+    """(folder copied into /userdata/roms/ps5, [games in it]) for folders that EmulationStation would look into."""
+    for top in sorted(ROMS.iterdir()) if ROMS.is_dir() else []:
+        if top.name.startswith(".") or top.suffix.lower() in emulators.EXTENSIONS or not top.is_dir():
+            continue
+        games, level = [], [top]
+        for _ in range(4):
+            following = []
+            for folder in level:
+                if game_files(folder) or (folder / "app.elf").is_file() and (folder / "libs").is_dir():
+                    games.append(folder)
+                    continue
+                with contextlib.suppress(OSError):
+                    following += [p for p in sorted(folder.iterdir()) if not p.name.startswith(".")
+                                  and p.suffix.lower() not in emulators.EXTENSIONS
+                                  and p.is_dir() and not p.is_symlink()]
+            level = following[:500]
+        if games:
+            yield top, games
+
+
+def listed_files(game):
+    """Everything in a game folder that EmulationStation would show as a game."""
+    for folder, folders, files in os.walk(game):
+        for name in files + folders:
+            if not name.startswith(".") and os.path.splitext(name)[1].lower() in emulators.EXTENSIONS:
+                yield Path(folder, name)
+        folders[:] = [name for name in folders if not name.startswith(".")
+                      and os.path.splitext(name)[1].lower() not in emulators.EXTENSIONS]
+
+
+def tidy_games():
+    """Shows every game folder as one game with its name and icon. Nothing is moved or renamed.
+
+    A folder gets a "<title> [<id>].ps5" link beside it, and the files inside it are hidden in the game list.
+    Returns whether the game list changed."""
+    if not ROMS.is_dir():
+        return False
+    path = ROMS / "gamelist.xml"
+    before = path.read_bytes() if path.is_file() else b""
+    links = {}
+    for link in ROMS.glob("*.ps5"):
+        if is_our_link(link) and not (link.is_dir() and (game_files(link) or (link / "app.elf").is_file())):
+            link.unlink()
+        elif link.is_symlink():
+            links[link.resolve()] = link
+    linked_now, hide = False, []
+    for _, games in plain_games():
+        for game in games:
+            title, title_id = read_metadata(game_files(game) or game, game.name)
+            link = links.get(game.resolve())
+            if link is None:
+                link = ROMS / safe_name(title, title_id)
+                if link.is_symlink():
+                    link = ROMS / f"{game.name}.ps5"
+                if not link.exists() and not link.is_symlink():
+                    try:
+                        link.symlink_to(game.relative_to(ROMS), target_is_directory=True)
+                        linked_now = True
+                    except OSError:
+                        # the drive cannot hold links: its eboot.bin stays visible, with the game's name
+                        files = game_files(game)
+                        link = files / "eboot.bin" if files else game / "app.elf"
+                        add_to_gamelist(link, title)
+                links[game.resolve()] = link
+            hide += [file for file in listed_files(game) if file != link]
+    for game in all_games():
+        if game.is_dir() and game_files(game):
+            add_to_gamelist(game, read_metadata(game_files(game), game.stem)[0])
+    root = ET.parse(path).getroot() if path.is_file() and path.stat().st_size else ET.Element("gameList")
+    wanted = {f"./{file.relative_to(ROMS)}" for file in hide}
+    for entry in root.findall("game"):
+        key = entry.findtext("path") or ""
+        if {item.tag for item in entry} == {"path", "hidden"} and "/" in key[2:] and not (ROMS / key).exists():
+            root.remove(entry)
+        wanted.discard(key)
+    for key in sorted(wanted):
+        entry = ET.SubElement(root, "game")
+        ET.SubElement(entry, "path").text = key
+        ET.SubElement(entry, "hidden").text = "true"
+    if len(root) or before:
+        write_gamelist(root)
+    return linked_now or (path.read_bytes() if path.is_file() else b"") != before
+
+
+def untidy_games():
+    """Takes back what tidy_games did. The game folders themselves are not touched."""
+    for link in ROMS.glob("*.ps5") if ROMS.is_dir() else []:
+        if is_our_link(link):
+            link.unlink()
+    path = ROMS / "gamelist.xml"
+    if not path.is_file() or not path.stat().st_size:
+        return False
+    root = ET.parse(path).getroot()
+    for entry in root.findall("game"):
+        if {item.tag for item in entry} == {"path", "hidden"} and "/" in (entry.findtext("path") or "")[2:]:
+            root.remove(entry)
+    write_gamelist(root)
+    return True
 
 
 # ---------------------------------------------------------- EmulationStation
 
 def add_to_gamelist(game_dir, title):
-    if game_dir.parent.resolve() != ROMS.resolve():
+    if not game_dir.is_relative_to(ROMS) and game_dir.parent.resolve() != ROMS.resolve():
         return
     path = ROMS / "gamelist.xml"
     root = ET.parse(path).getroot() if path.is_file() and path.stat().st_size else ET.Element("gameList")
-    key = f"./{game_dir.name}"
+    key = f"./{game_dir.relative_to(ROMS) if game_dir.is_relative_to(ROMS) else game_dir.name}"
     entry = next((g for g in root.findall("game") if g.findtext("path") == key), None)
     if entry is None:
         entry = ET.SubElement(root, "game")
         ET.SubElement(entry, "path").text = key
         ET.SubElement(entry, "name").text = title
-    if not entry.findtext("image") and (game_dir / "app0/sce_sys/icon0.png").is_file():
+    files = game_files(game_dir) if game_dir.is_dir() else None
+    if not entry.findtext("image") and files and (files / "sce_sys/icon0.png").is_file():
         image = entry.find("image")
         if image is None:
             image = ET.SubElement(entry, "image")
-        image.text = f"{key}/app0/sce_sys/icon0.png"
+        image.text = f"{key}/{(files / 'sce_sys/icon0.png').relative_to(game_dir)}"
     write_gamelist(root)
 
 
@@ -692,7 +809,30 @@ def launch_failed(text):
 
 def game_files(rom):
     """The folder with the game's own eboot.bin, for the emulators."""
-    return next((path for path in (rom / "app0", rom) if (path / "eboot.bin").is_file()), None)
+    return next((path for path in (rom / "app0", rom, rom / "sce_module") if (path / "eboot.bin").is_file()), None)
+
+
+def game_of_file(path):
+    """The game folder, when a file inside a game was picked instead of the game."""
+    if not path.is_file():
+        return path
+    folder = path.parent
+    if path.name == "param.json" and folder.name == "sce_sys":
+        folder = folder.parent
+    elif path.name == "eboot.bin" and folder.name == "sce_module":
+        folder = folder.parent
+    elif path.name != "eboot.bin" and not (path.name == "app.elf" and (folder / "libs").is_dir()):
+        return path
+    if folder.name == "app0" and (folder.parent / "app.elf").is_file():
+        folder = folder.parent
+    return folder if game_files(folder) or (folder / "app.elf").is_file() else path
+
+
+def opens(key, rom):
+    """Whether an emulator can open this folder or file as it is."""
+    if rom.is_dir():
+        return game_files(rom) is not None
+    return rom.suffix.lower() in (*emulators.EMULATORS[key].archives, *emulators.PROGRAMS)
 
 
 def installed(key):
@@ -706,7 +846,7 @@ def choose_emulator(wanted, rom):
         name = emulators.EMULATORS[wanted].name
         if not installed(wanted):
             raise AddonError(f"{name} is not installed. Run the add-on's install.sh again while online.")
-        if rom.is_file() and rom.suffix.lower() not in emulators.EMULATORS[wanted].archives:
+        if rom.is_file() and not opens(wanted, rom):
             raise AddonError(f"{name} cannot open {rom.suffix} files.")
         if rom.is_dir() and game_files(rom) is None:
             raise AddonError(f"There is no eboot.bin in {rom.name}.")
@@ -716,9 +856,11 @@ def choose_emulator(wanted, rom):
             raise AddonError("The AnyPS5 libraries are missing. Run the add-on's install.sh again.")
         return "anyps5"
     # not converted: use the first emulator that can open the game as it is
-    for key, emulator in emulators.EMULATORS.items():
-        if installed(key) and (game_files(rom) if rom.is_dir() else rom.suffix.lower() in emulator.archives):
+    for key in emulators.EMULATORS:
+        if installed(key) and opens(key, rom):
             return key
+    if rom.suffix.lower() == ".json":
+        raise AddonError(f"{rom.name} is a data file, not a game.")
     raise AddonError("This PS5 game is not converted. Press F1 and open the AnyPS5 converter.")
 
 
@@ -775,7 +917,7 @@ def launch_game(arguments):
     rom = Path(options.get("rom", "/nonexistent"))
     if not rom.exists():
         return launch_failed("This PS5 game was not found.")
-    rom = rom.resolve()
+    rom = game_of_file(rom.resolve())
     try:
         emulator = choose_emulator(options.get("emulator", ""), rom)
     except AddonError as error:
@@ -791,8 +933,13 @@ def launch_game(arguments):
     else:
         folder = EMULATORS_DIR / emulator
         link_emulator_saves(emulator)
-        command = emulators.command(emulator, folder, game_files(rom) or rom, settings,
-                                    cpu_info()[0] == "AuthenticAMD")
+        files, extra = game_files(rom) or rom, []
+        if emulator in ("kytyps5", "kytyplus"):
+            title_id = read_metadata(files, "")[1] if files.is_dir() else ""
+            own, extra = kyty_settings.saved(folder, USERDATA / "system", files, title_id)
+            # what is set in EmulationStation wins over Kyty's own window
+            settings = {**own, **settings}
+        command = emulators.command(emulator, folder, files, settings, cpu_info()[0] == "AuthenticAMD") + extra
         environment.update(emulators.environment(emulator))
         use_x11(environment)
     environment.update({key: value for key, value in read_conf().items()
@@ -918,15 +1065,19 @@ def link():
 
 
 def maintain():
-    """Background work at boot: theme artwork, then AnyPS5 updates."""
+    """Background work at boot: new game folders, theme artwork, then AnyPS5 updates."""
     with open(HOME / ".maintain", "w") as handle:
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return 0
+        try:
+            changed = tidy_games()
+        except (OSError, ValueError, ET.ParseError):
+            changed = False
         added = add_artwork()
-        if sum(added.values()) and all_games():
-            # EmulationStation may have loaded the theme before the artwork was there
+        if changed or sum(added.values()) and all_games():
+            # EmulationStation may have loaded the games and the theme before this
             for _ in range(60):
                 if refresh_game_list():
                     break
@@ -1286,7 +1437,7 @@ def main(arguments):
             refresh_game_list()
             return 0
         if command == "scrape":
-            games = [Path(p).resolve() for p in rest] or sorted(all_games())
+            games = [Path(p).absolute() for p in rest] or sorted(all_games())
             lines, problems = scrape(games)
             print("\n".join(lines + [f"{site}: {problem}" for site, problem in problems.items()]))
             refresh_game_list()
@@ -1307,6 +1458,10 @@ def main(arguments):
             return link()
         if command == "maintain":
             return maintain()
+        if command == "tidy":
+            if untidy_games() if rest == ["--remove"] else tidy_games():
+                refresh_game_list()
+            return 0
         if command == "artwork":
             if rest == ["--remove"]:
                 remove_artwork()

@@ -33,15 +33,26 @@ Run the same commands again to update the add-on itself.
    Pick the folder with `eboot.bin`. Games on the same drive are linked, so they take no extra space.
 3. Close the file manager. The game is under PlayStation 5.
 
-`.zar` files (KytyPS5, KytyPlus, SharpEmu), and `.exfat` and unencrypted `.pkg` files (SharpEmu), can go straight
-into `/userdata/roms/ps5`.
+**Or copy a game folder straight into `/userdata/roms/ps5`**, with any name. At the next boot, or when you open the
+AnyPS5 converter, it shows as one game with its own name and icon, and runs in KytyPS5 until you convert it or choose
+another emulator. Your folder is not moved or renamed: a `.ps5` link is put beside it, and the files inside it are
+hidden in the game list.
+
+| File type | Opened by |
+|---|---|
+| `.ps5` (a game folder) | AnyPS5 if converted, else KytyPS5, KytyPlus, SharpEmu |
+| `.elf` `.bin` `.self` (a program, such as `eboot.bin`) | KytyPS5, KytyPlus, SharpEmu |
+| `.json` (a game's `param.json`) | Starts the game it belongs to |
+| `.zar` | KytyPS5, KytyPlus, SharpEmu |
+| `.exfat`, unencrypted `.pkg` | SharpEmu |
 
 **Choosing an emulator:** hold the button on a game > Advanced game options > Emulator. Automatic uses AnyPS5
 for converted games and KytyPS5 for the rest. The same menu has each emulator's display, graphics and other
 options.
 
-KytyPS5, KytyPlus and SharpEmu have their own F1 entries, which open their own windows. Settings made there
-apply to games started there. Games started from EmulationStation use the options in EmulationStation.
+KytyPS5, KytyPlus and SharpEmu have their own F1 entries, which open their own windows. What you set
+in a Kyty window, controls included, also applies to games started from EmulationStation, unless EmulationStation's
+own options say otherwise. SharpEmu's window settings apply only to games started there.
 
 ## Updates
 

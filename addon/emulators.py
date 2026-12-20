@@ -36,6 +36,8 @@ KYTY_FLAGS = {"stretch": "--stretch", "hdr": "--hdr", "overlay": "--perf-overlay
               "tessellation": "--tessellation", "relaxed_float": "--relaxed-shader-float",
               "occlusion": "--occlusion-queries", "pro": "--trinity", "skip_notices": "--skip-notice-screen",
               "psn": "--emulate-psn"}
+# KytyPlus wants true or false after these, KytyPS5 wants nothing
+KYTYPLUS_WITH_VALUE = ("--skip-notice-screen", "--readback-linear-images", "--readback-tiled-images")
 
 SHARP_OPTIONS = {
     "resolution": KYTY_OPTIONS["resolution"],
@@ -97,6 +99,10 @@ EMULATORS = {
         r"sharpemu-.*linux-x64\.tar\.gz", "fffdf8744670b7bf8477ee28af18c909a95fb4ac355a7784f6570ab59f70c070",
         "SharpEmu", "SharpEmu", (".zar", ".exfat", ".pkg"), ("user",)),
 }
+# what EmulationStation lists: our own types, then the ones of batocera-unofficial-addons' PS5 add-on
+ARCHIVES = (".zar", ".exfat", ".pkg")
+PROGRAMS = (".elf", ".bin", ".self")
+EXTENSIONS = (".ps5", *ARCHIVES, *PROGRAMS, ".json")
 # names other add-ons use for the same emulators
 ALIASES = {"kyty": "kytyps5"}
 
@@ -118,9 +124,13 @@ def command(key, folder, target, settings, amd):
         arguments += ["--vblank-frequency", settings["vblank"]]
     # compiled shaders are worth keeping unless the user says otherwise
     chosen = {"shader_cache": "1", **settings}
-    arguments += [flag for name, flag in KYTY_FLAGS.items() if chosen.get(name) == "1"]
+    flags = [flag for name, flag in KYTY_FLAGS.items() if chosen.get(name) == "1"]
     if settings.get("readback") == "1":
-        arguments += ["--readback-linear-images", "--readback-tiled-images"]
+        flags += ["--readback-linear-images", "--readback-tiled-images"]
+    for flag in flags:
+        arguments.append(flag)
+        if key == "kytyplus" and flag in KYTYPLUS_WITH_VALUE:
+            arguments.append("true")
     if settings.get("amd_cpu", "1" if amd else "0") == "1":
         arguments.append("--amd-cpu")
     return program + arguments
@@ -177,7 +187,7 @@ def systems_xml():
     <release>2020</release>
     <hardware>console</hardware>
     <path>/userdata/roms/ps5</path>
-    <extension>.ps5 .zar .exfat .pkg</extension>
+    <extension>{" ".join(EXTENSIONS)}</extension>
     <command>python3 /userdata/system/anyps5/anyps5.py launch %CONTROLLERSCONFIG% -rom %ROM% -emulator %EMULATOR%</command>
     <platform>ps5</platform>
     <theme>ps5</theme>

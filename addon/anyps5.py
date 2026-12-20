@@ -178,7 +178,8 @@ def in_use(exclusive=False):
 
 def require_runtime():
     if not (HOME / "unwrap_self.py").is_file() or not (RUNTIME / "relinker").is_file() or not (RUNTIME / "libs/libkernel.prx").is_file():
-        raise AddonError("AnyPS5 itself is not installed yet. Install the add-on again while online.")
+        raise AddonError("AnyPS5 itself is not installed yet. "
+                         "Install the add-on again while online.")
 
 
 # ---------------------------------------------------------------- game folder
@@ -552,99 +553,129 @@ def tidy_games():
 
     A folder gets a "<title> [<id>].ps5" link beside it, and the files inside it are hidden in the game list.
     Returns whether the game list changed."""
-    if not ROMS.is_dir():
-        return False
-    path = ROMS / "gamelist.xml"
-    before = path.read_bytes() if path.is_file() else b""
-    links = {}
-    for link in ROMS.glob("*.ps5"):
-        if is_our_link(link) and not (link.is_dir() and (game_files(link) or (link / "app.elf").is_file())):
-            link.unlink()
-        elif link.is_symlink():
-            links[link.resolve()] = link
-    linked_now, hide = False, []
-    for _, games in plain_games():
-        for game in games:
-            title, title_id = read_metadata(game_files(game) or game, game.name)
-            link = links.get(game.resolve())
-            if link is None:
-                link = ROMS / safe_name(title, title_id)
-                if link.is_symlink():
-                    link = ROMS / f"{game.name}.ps5"
-                if not link.exists() and not link.is_symlink():
-                    try:
-                        link.symlink_to(game.relative_to(ROMS), target_is_directory=True)
-                        linked_now = True
-                    except OSError:
-                        # the drive cannot hold links: its eboot.bin stays visible, with the game's name
-                        files = game_files(game)
-                        link = files / "eboot.bin" if files else game / "app.elf"
-                        add_to_gamelist(link, title)
-                links[game.resolve()] = link
-            hide += [file for file in listed_files(game) if file != link]
-    for game in all_games():
-        if game.is_dir() and game_files(game):
-            add_to_gamelist(game, read_metadata(game_files(game), game.stem)[0])
-    root = ET.parse(path).getroot() if path.is_file() and path.stat().st_size else ET.Element("gameList")
-    wanted = {f"./{file.relative_to(ROMS)}" for file in hide}
-    for entry in root.findall("game"):
-        key = entry.findtext("path") or ""
-        if {item.tag for item in entry} == {"path", "hidden"} and "/" in key[2:] and not (ROMS / key).exists():
-            root.remove(entry)
-        wanted.discard(key)
-    for key in sorted(wanted):
-        entry = ET.SubElement(root, "game")
-        ET.SubElement(entry, "path").text = key
-        ET.SubElement(entry, "hidden").text = "true"
-    if len(root) or before:
-        write_gamelist(root)
-    return linked_now or (path.read_bytes() if path.is_file() else b"") != before
+    with gamelist_lock():
+        if not ROMS.is_dir():
+            return False
+        path = ROMS / "gamelist.xml"
+        before = path.read_bytes() if path.is_file() else b""
+        links = {}
+        for link in ROMS.glob("*.ps5"):
+            if is_our_link(link) and not (link.is_dir() and (game_files(link) or (link / "app.elf").is_file())):
+                link.unlink()
+            elif link.is_symlink():
+                links[link.resolve()] = link
+        linked_now, hide = False, []
+        for _, games in plain_games():
+            for game in games:
+                title, title_id = read_metadata(game_files(game) or game, game.name)
+                link = links.get(game.resolve())
+                if link is None:
+                    link = ROMS / safe_name(title, title_id)
+                    if link.is_symlink():
+                        link = ROMS / f"{game.name}.ps5"
+                    if not link.exists() and not link.is_symlink():
+                        try:
+                            link.symlink_to(game.relative_to(ROMS), target_is_directory=True)
+                            linked_now = True
+                        except OSError:
+                            # the drive cannot hold links: its eboot.bin stays visible, with the game's name
+                            files = game_files(game)
+                            link = files / "eboot.bin" if files else game / "app.elf"
+                            add_to_gamelist(link, title)
+                    links[game.resolve()] = link
+                hide += [file for file in listed_files(game) if file != link]
+        for game in all_games():
+            if game.is_dir() and game_files(game):
+                add_to_gamelist(game, read_metadata(game_files(game), game.stem)[0])
+        root = ET.parse(path).getroot() if path.is_file() and path.stat().st_size else ET.Element("gameList")
+        wanted = {f"./{file.relative_to(ROMS)}" for file in hide}
+        for entry in root.findall("game"):
+            key = entry.findtext("path") or ""
+            if {item.tag for item in entry} == {"path", "hidden"} and "/" in key[2:] and not (ROMS / key).exists():
+                root.remove(entry)
+            wanted.discard(key)
+        for key in sorted(wanted):
+            entry = ET.SubElement(root, "game")
+            ET.SubElement(entry, "path").text = key
+            ET.SubElement(entry, "hidden").text = "true"
+        if len(root) or before:
+            write_gamelist(root)
+        return linked_now or (path.read_bytes() if path.is_file() else b"") != before
 
 
 def untidy_games():
     """Takes back what tidy_games did. The game folders themselves are not touched."""
-    for link in ROMS.glob("*.ps5") if ROMS.is_dir() else []:
-        if is_our_link(link):
-            link.unlink()
-    path = ROMS / "gamelist.xml"
-    if not path.is_file() or not path.stat().st_size:
-        return False
-    root = ET.parse(path).getroot()
-    for entry in root.findall("game"):
-        if {item.tag for item in entry} == {"path", "hidden"} and "/" in (entry.findtext("path") or "")[2:]:
-            root.remove(entry)
-    write_gamelist(root)
-    return True
+    with gamelist_lock():
+        for link in ROMS.glob("*.ps5") if ROMS.is_dir() else []:
+            if is_our_link(link):
+                link.unlink()
+        path = ROMS / "gamelist.xml"
+        if not path.is_file() or not path.stat().st_size:
+            return False
+        root = ET.parse(path).getroot()
+        for entry in root.findall("game"):
+            if {item.tag for item in entry} == {"path", "hidden"} and "/" in (entry.findtext("path") or "")[2:]:
+                root.remove(entry)
+        write_gamelist(root)
+        return True
 
 
 # ---------------------------------------------------------- EmulationStation
 
 def add_to_gamelist(game_dir, title):
-    if not game_dir.is_relative_to(ROMS) and game_dir.parent.resolve() != ROMS.resolve():
+    with gamelist_lock():
+        if not game_dir.is_relative_to(ROMS) and game_dir.parent.resolve() != ROMS.resolve():
+            return
+        path = ROMS / "gamelist.xml"
+        root = ET.parse(path).getroot() if path.is_file() and path.stat().st_size else ET.Element("gameList")
+        key = f"./{game_dir.relative_to(ROMS) if game_dir.is_relative_to(ROMS) else game_dir.name}"
+        entry = next((g for g in root.findall("game") if g.findtext("path") == key), None)
+        if entry is None:
+            entry = ET.SubElement(root, "game")
+            ET.SubElement(entry, "path").text = key
+            ET.SubElement(entry, "name").text = title
+        files = game_files(game_dir) if game_dir.is_dir() else None
+        if not entry.findtext("image") and files and (files / "sce_sys/icon0.png").is_file():
+            image = entry.find("image")
+            if image is None:
+                image = ET.SubElement(entry, "image")
+            image.text = f"{key}/{(files / 'sce_sys/icon0.png').relative_to(game_dir)}"
+        write_gamelist(root)
+
+
+_gamelist_depth = 0
+
+
+@contextlib.contextmanager
+def gamelist_lock():
+    """One change to the game list at a time: the service and the app may change it together."""
+    global _gamelist_depth
+    if _gamelist_depth:
+        _gamelist_depth += 1
+        try:
+            yield
+        finally:
+            _gamelist_depth -= 1
         return
-    path = ROMS / "gamelist.xml"
-    root = ET.parse(path).getroot() if path.is_file() and path.stat().st_size else ET.Element("gameList")
-    key = f"./{game_dir.relative_to(ROMS) if game_dir.is_relative_to(ROMS) else game_dir.name}"
-    entry = next((g for g in root.findall("game") if g.findtext("path") == key), None)
-    if entry is None:
-        entry = ET.SubElement(root, "game")
-        ET.SubElement(entry, "path").text = key
-        ET.SubElement(entry, "name").text = title
-    files = game_files(game_dir) if game_dir.is_dir() else None
-    if not entry.findtext("image") and files and (files / "sce_sys/icon0.png").is_file():
-        image = entry.find("image")
-        if image is None:
-            image = ET.SubElement(entry, "image")
-        image.text = f"{key}/{(files / 'sce_sys/icon0.png').relative_to(game_dir)}"
-    write_gamelist(root)
+    HOME.mkdir(parents=True, exist_ok=True)
+    with open(HOME / ".gamelist.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        _gamelist_depth = 1
+        try:
+            yield
+        finally:
+            _gamelist_depth = 0
 
 
 def write_gamelist(root):
     path = ROMS / "gamelist.xml"
     ET.indent(root)
-    temporary = path.with_suffix(".xml.new")
-    temporary.write_bytes(b'<?xml version="1.0"?>\n' + ET.tostring(root, encoding="utf-8") + b"\n")
-    os.replace(temporary, path)
+    temporary = path.with_name(f".gamelist.xml.{os.getpid()}.new")
+    try:
+        temporary.write_bytes(b'<?xml version="1.0"?>\n' + ET.tostring(root, encoding="utf-8") + b"\n")
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def scraper_settings():
@@ -1074,9 +1105,10 @@ def launch_game(arguments, batocera=False):
             process.terminate()
 
     signal.signal(signal.SIGTERM, forward)
-    own = {} if batocera else {
-        name: value for name, value in emulators.read_all(BATOCERA_CONF, "ps5", options["rom"]).items()
-                if name in power.NAMES and value not in ("", "auto")}
+    own = {}
+    if not batocera:
+        own = {name: value for name, value in emulators.read_all(BATOCERA_CONF, "ps5", options["rom"]).items()
+               if name in power.NAMES and value not in ("", "auto")}
     with contextlib.nullcontext() if batocera else power.applied(
             own, emulators.read_shared(BATOCERA_CONF)) as processors:
         if processors:

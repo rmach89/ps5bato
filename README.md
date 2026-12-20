@@ -19,12 +19,10 @@ decrypted. No games, firmware or keys are included.
 
 Over SSH or in a terminal on Batocera:
 
-    cd /userdata/system
-    curl -L https://github.com/rmach89/ps5bato/archive/refs/heads/main.tar.gz | tar xz
-    bash ps5bato-main/install.sh
+    curl -L https://github.com/rmach89/ps5bato/raw/refs/heads/main/anyps5.sh | bash
 
 This downloads about 350 MB from the projects' official releases and checks each file against its checksum.
-Run the same commands again to update the add-on itself.
+EmulationStation restarts at the end. Run the same command again to update the add-on itself.
 
 ## Play
 
@@ -64,13 +62,13 @@ nightly* in the AnyPS5 converter changes to builds of the newest source, which t
 always use their official releases.
 
 A release that needs a newer Batocera is skipped. **Go back to the previous AnyPS5** undoes
-an AnyPS5 update. Turn updates off with `AUTO_UPDATE=no` in `/userdata/system/anyps5/anyps5.conf`.
+an AnyPS5 update. Turn updates off with `AUTO_UPDATE=no` in `/userdata/system/add-ons/anyps5/anyps5.conf`.
 
 ## Themes
 
 Every installed theme that has PS4 or older PlayStation artwork, and none for PS5, gets PS5 artwork in the same
 places. A theme's own PS5 artwork is never replaced. After installing a theme, choose
-**Add PS5 artwork to my themes**, or restart. Replace the `ps5-*` files in `/userdata/system/anyps5` to use
+**Add PS5 artwork to my themes**, or restart. Replace the `ps5-*` files in `/userdata/system/add-ons/anyps5` to use
 other pictures.
 
 ## Game artwork and details
@@ -87,14 +85,14 @@ it by itself to search for another name.
 | IGDB | A free client ID and secret from https://dev.twitch.tv/console/apps |
 | TheGamesDB | An API key from TheGamesDB |
 
-Logins are kept in `/userdata/system/anyps5/scraper.conf`, which only root can read, and are sent only to the site
+Logins are kept in `/userdata/system/add-ons/anyps5/scraper.conf`, which only root can read, and are sent only to the site
 they belong to. Your ScreenScraper and IGDB logins from EmulationStation are used when they are there.
 
 ## Where things are
 
 | What | Where |
 |---|---|
-| Add-on, converter and emulators | `/userdata/system/anyps5` |
+| Add-on, converter and emulators | `/userdata/system/add-ons/anyps5` |
 | Service that recreates the symlinks at boot | `/userdata/system/services/anyps5` |
 | PS5 system and its options | `es_systems_ps5.cfg` and `es_features_ps5.cfg` in `/userdata/system/configs/emulationstation` |
 | Games | `/userdata/roms/ps5` |
@@ -105,7 +103,7 @@ Games run as root on Batocera, with no sandbox. Only run games you trust.
 
 ## Remove
 
-    bash /userdata/system/ps5bato-main/install.sh --uninstall
+    curl -L https://github.com/rmach89/ps5bato/raw/refs/heads/main/anyps5_uninstall.sh | bash
 
 Games and saves are kept.
 

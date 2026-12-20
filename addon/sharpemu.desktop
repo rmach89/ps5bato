@@ -1,7 +1,7 @@
 [Desktop Entry]
 Version=1.0
 Icon=/usr/share/icons/batocera/sharpemu.png
-Exec=python3 /userdata/system/anyps5/anyps5.py open sharpemu
+Exec=python3 /userdata/system/add-ons/anyps5/anyps5.py open sharpemu
 Terminal=false
 Type=Application
 Categories=Game;batocera.linux;

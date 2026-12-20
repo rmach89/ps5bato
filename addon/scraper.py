@@ -111,7 +111,8 @@ def likeness(wanted, found):
 
 def best(title, games):
     """games: [(names, result)]. Returns the result whose name matches, or None rather than a guess."""
-    rated = [(max((likeness(title, name) for name in names), default=0), index) for index, (names, _) in enumerate(games)]
+    rated = [(max((likeness(title, name) for name in names), default=0), index)
+              for index, (names, _) in enumerate(games)]
     score, index = max(rated, key=lambda item: (item[0], -item[1]), default=(0, 0))
     return games[index][1] if score >= 0.9 else None
 
@@ -199,7 +200,8 @@ class ScreenScraper:
         media = self.by_region(game.get("medias"))
         for name, types in (("screenshot", ("ss",)), ("box", ("box-2D",)), ("logo", ("wheel-hd", "wheel")),
                             ("fanart", ("fanart",)), ("video", ("video-normalized", "video"))):
-            found[name] = next((m["url"] for kind in types for m in media if m.get("type") == kind and m.get("url")), "")
+            found[name] = next((m["url"]
+                               for kind in types for m in media if m.get("type") == kind and m.get("url")), "")
         return found
 
 
@@ -220,7 +222,8 @@ class LaunchBox:
                 self.build()
             except (SiteError, OSError, zipfile.BadZipFile, ET.ParseError, KeyError) as error:
                 if not self.index.is_file():
-                    raise error if isinstance(error, SiteError) else SiteError("its database could not be read") from None
+                    raise error if isinstance(error, SiteError) else SiteError(
+                        "its database could not be read") from None
         self.games = json.loads(self.index.read_text(encoding="utf-8"))
 
     def build(self):
@@ -363,7 +366,8 @@ class TheGamesDB:
         base = (bases or {}).get("original") or (bases or {}).get("large") or ""
         kinds = {"screenshot": "screenshot", "clearlogo": "logo", "fanart": "fanart"}
         for item in items or [] if base else []:
-            kind = "box" if item.get("type") == "boxart" and item.get("side") == "front" else kinds.get(item.get("type"))
+            kind = "box" if item.get("type") == "boxart" and item.get(
+                "side") == "front" else kinds.get(item.get("type"))
             if kind and item.get("filename") and not found.get(kind):
                 found[kind] = base + urllib.parse.quote(item["filename"])
 

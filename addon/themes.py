@@ -62,7 +62,10 @@ class Art:
     @staticmethod
     def svg_is_light(path):
         text = path.read_text(encoding="utf-8", errors="replace")[:2_000_000].lower()
-        light = len(re.findall(r"(?:fill|stroke)\s*[:=]\s*[\"']?\s*(?:#fff(?:fff)?\b|white|#[def][0-9a-f][def][0-9a-f][def][0-9a-f])", text))
+        light = len(
+    re.findall(
+        r"(?:fill|stroke)\s*[:=]\s*[\"']?\s*(?:#fff(?:fff)?\b|white|#[def][0-9a-f][def][0-9a-f][def][0-9a-f])",
+         text))
         painted = len(re.findall(r"(?:fill|stroke)\s*[:=]\s*[\"']?\s*(?:#[0-9a-f]{3}|[a-z]+\b(?<!none)|rgb)", text))
         return light > 0 and light * 2 >= painted
 

@@ -151,6 +151,7 @@ def update():
                "This downloads the newest official releases (up to 350 MB). A newer release can fix some games "
                "and break others.", "Update"):
         return
+
     def run(window):
         try:
             version, changed = anyps5.setup(True, window)

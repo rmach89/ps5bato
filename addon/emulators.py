@@ -9,6 +9,37 @@ from pathlib import Path
 from xml.sax.saxutils import quoteattr
 
 ON_OFF = (("On", "1"), ("Off", "0"))
+LANGUAGES = (
+    ("Japanese", "0"),
+    ("English (United States)", "1"),
+    ("French (France)", "2"),
+    ("Spanish (Spain)", "3"),
+    ("German", "4"),
+    ("Italian", "5"),
+    ("Dutch", "6"),
+    ("Portuguese (Portugal)", "7"),
+    ("Russian", "8"),
+    ("Korean", "9"),
+    ("Chinese (Traditional)", "10"),
+    ("Chinese (Simplified)", "11"),
+    ("Finnish", "12"),
+    ("Swedish", "13"),
+    ("Danish", "14"),
+    ("Norwegian", "15"),
+    ("Polish", "16"),
+    ("Portuguese (Brazil)", "17"),
+    ("English (United Kingdom)", "18"),
+    ("Turkish", "19"),
+    ("Spanish (Latin America)", "20"),
+    ("Arabic", "21"),
+    ("French (Canada)", "22"),
+    ("Czech", "23"),
+    ("Hungarian", "24"),
+    ("Greek", "25"),
+    ("Romanian", "26"),
+    ("Thai", "27"),
+    ("Vietnamese", "28"),
+    ("Indonesian", "29"))
 PRESENT = (("Mailbox (low latency)", "Mailbox"), ("VSync", "Fifo"), ("Immediate (may tear)", "Immediate"))
 
 # key -> (submenu, name, description, choices). The key is also the name in batocera.conf.
@@ -19,7 +50,7 @@ KYTY_OPTIONS = {
     "stretch": ("DISPLAY", "STRETCH TO FILL", "Fill the screen instead of keeping the picture's shape.", ON_OFF),
     "present_mode": ("DISPLAY", "PRESENT MODE", "How frames reach the screen.", PRESENT),
     "vblank": ("DISPLAY", "REFRESH RATE", "Speed of the console's virtual display.",
-               (("60 Hz", "60"), ("120 Hz", "120"))),
+               (("30 Hz", "30"), ("60 Hz", "60"), ("90 Hz", "90"), ("120 Hz", "120"), ("144 Hz", "144"))),
     "hdr": ("DISPLAY", "HDR", "HDR10 output, when the display supports it.", ON_OFF),
     "overlay": ("DISPLAY", "PERFORMANCE OVERLAY", "Show frame rate and timings.", ON_OFF),
     "shader_cache": ("GRAPHICS", "SHADER CACHE", "Keep compiled shaders, so later starts stutter less.", ON_OFF),
@@ -30,6 +61,8 @@ KYTY_OPTIONS = {
     "pro": ("EMULATION", "PS5 PRO MODE", "Experimental. For games with a PS5 Pro patch.", ON_OFF),
     "skip_notices": ("EMULATION", "SKIP START-UP NOTICES", "Skip logos and notices in supported games.", ON_OFF),
     "psn": ("EMULATION", "SIMULATE PSN SIGN-IN", "For games that refuse to start offline. Nothing goes online.", ON_OFF),
+    "trophies": ("EMULATION", "TROPHY NOTIFICATIONS", "Show a message when a trophy is earned.", ON_OFF),
+    "language": ("EMULATION", "CONSOLE LANGUAGE", "Games use it for their own language.", LANGUAGES),
     "amd_cpu": ("EMULATION", "AMD CPU PATCHES", "Automatic turns this on for AMD processors.", ON_OFF),
 }
 KYTY_FLAGS = {"stretch": "--stretch", "hdr": "--hdr", "overlay": "--perf-overlay", "shader_cache": "--shader-cache",
@@ -131,9 +164,30 @@ def command(key, folder, target, settings, amd):
         arguments.append(flag)
         if key == "kytyplus" and flag in KYTYPLUS_WITH_VALUE:
             arguments.append("true")
+    if settings.get("language"):
+        arguments += ["--console-language", settings["language"]]
+    if settings.get("trophies") == "0":
+        arguments += ["--trophy-notifications", "false"] if key == "kytyplus" else ["--no-trophy-notifications"]
     if settings.get("amd_cpu", "1" if amd else "0") == "1":
         arguments.append("--amd-cpu")
     return program + arguments
+
+
+def only_known(command_line):
+    """Leaves out options this Kyty version does not have, because it would refuse to start with them."""
+    try:
+        known = set(re.findall(rb"--[a-z0-9][a-z0-9-]*", Path(command_line[0]).read_bytes()))
+    except OSError:
+        return command_line
+    if b"--game" not in known:
+        return command_line
+    kept, skip = command_line[:1], False
+    for argument in command_line[1:]:
+        if argument.startswith("--"):
+            skip = argument.encode() not in known
+        if not skip:
+            kept.append(argument)
+    return kept
 
 
 def environment(key):
@@ -176,7 +230,8 @@ def features_xml():
 
 def systems_xml():
     cores = "\n".join(
-        f'      <emulator name="{name}">\n        <cores>\n          <core{" default=" + chr(34) + "true" + chr(34) if name == "anyps5" else ""}>'
+        f'      <emulator name="{name}">\n        <cores>\n          <core{
+    " default=" + chr(34) + "true" + chr(34) if name == "anyps5" else ""}>'
         f"{name}</core>\n        </cores>\n      </emulator>" for name in OPTIONS)
     return f'''<?xml version="1.0" encoding="UTF-8"?>
 <systemList>
@@ -188,7 +243,7 @@ def systems_xml():
     <hardware>console</hardware>
     <path>/userdata/roms/ps5</path>
     <extension>{" ".join(EXTENSIONS)}</extension>
-    <command>python3 /userdata/system/anyps5/anyps5.py launch %CONTROLLERSCONFIG% -rom %ROM% -emulator %EMULATOR%</command>
+    <command>python3 /userdata/system/add-ons/anyps5/anyps5.py launch %CONTROLLERSCONFIG% -rom %ROM% -emulator %EMULATOR%</command>
     <platform>ps5</platform>
     <theme>ps5</theme>
     <emulators>

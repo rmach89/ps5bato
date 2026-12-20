@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
 from __future__ import annotations
 
-import json
 import os
 import re
 from pathlib import Path
@@ -13,11 +12,11 @@ TOKEN = re.compile(r'\\x([0-9a-fA-F]{1,4})|\\(.)|(")|(,)|([^\\",]+)')
 SWITCHES = {"stretch": "stretch_enabled", "hdr": "hdr_enabled", "overlay": "perf_overlay_enabled",
             "shader_cache": "shader_cache_enabled", "tessellation": "tessellation_enabled",
             "relaxed_float": "relaxed_shader_float", "occlusion": "occlusion_queries_enabled",
-            "pro": "pro_enabled", "skip_notices": "skip_notice_screen", "psn": "psn_emulation_enabled"}
+            "pro": "pro_enabled", "skip_notices": "skip_notice_screen", "psn": "psn_emulation_enabled",
+            "trophies": "trophy_enabled"}
 # settings without a place in EmulationStation: Kyty's name, option, accepted values
 PER_GAME = (("user_name", "--user-name", r".+"), ("user_id", "--user-id", r"\d+"),
             ("audio_input_device", "--mic", r".+"), ("gpu_index", "--gpu", r"\d+"),
-            ("console_language", "--console-language", r"\d+"),
             ("trophy_duration_seconds", "--trophy-duration", r"\d+"))
 CONTROLLER = (("controller_color", "--controller-color", r"#[0-9a-fA-F]{6}"),
               ("controller_speaker_volume", "--controller-volume", r"\d+"),
@@ -83,6 +82,8 @@ def saved(emulator_folder, home, game, title_id):
         options["present_mode"] = one(chosen, "present_mode")
     if one(chosen, "vblank_frequency").isdigit():
         options["vblank"] = one(chosen, "vblank_frequency")
+    if one(chosen, "console_language").isdigit():
+        options["language"] = one(chosen, "console_language")
     if "true" in (one(chosen, "readback_linear_images"), one(chosen, "readback_tiled_images")):
         options["readback"] = "1"
 

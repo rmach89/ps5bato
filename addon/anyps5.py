@@ -43,7 +43,7 @@ import scraper  # noqa: E402
 
 USERDATA = Path(os.environ.get("ANYPS5_USERDATA", "/userdata"))
 ROOT = Path(os.environ.get("ANYPS5_ROOT", "/"))
-HOME = USERDATA / "system/anyps5"
+HOME = USERDATA / "system/add-ons/anyps5"
 RUNTIME = HOME / "runtime"
 PREVIOUS = HOME / "runtime.previous"
 SKIPPED = HOME / "skipped-version"
@@ -173,7 +173,7 @@ def in_use(exclusive=False):
 
 def require_runtime():
     if not (RUNTIME / "relinker").is_file() or not (RUNTIME / "libs/libkernel.prx").is_file():
-        raise AddonError("AnyPS5 itself is not installed yet. Run install.sh again while online.")
+        raise AddonError("AnyPS5 itself is not installed yet. Install the add-on again while online.")
 
 
 # ---------------------------------------------------------------- game folder
@@ -845,7 +845,7 @@ def choose_emulator(wanted, rom):
     if wanted in emulators.EMULATORS:
         name = emulators.EMULATORS[wanted].name
         if not installed(wanted):
-            raise AddonError(f"{name} is not installed. Run the add-on's install.sh again while online.")
+            raise AddonError(f"{name} is not installed. Install the add-on again while online.")
         if rom.is_file() and not opens(wanted, rom):
             raise AddonError(f"{name} cannot open {rom.suffix} files.")
         if rom.is_dir() and game_files(rom) is None:
@@ -853,7 +853,7 @@ def choose_emulator(wanted, rom):
         return wanted
     if converted:
         if not (rom / "libs/libkernel.prx").is_file():
-            raise AddonError("The AnyPS5 libraries are missing. Run the add-on's install.sh again.")
+            raise AddonError("The AnyPS5 libraries are missing. Install the add-on again.")
         return "anyps5"
     # not converted: use the first emulator that can open the game as it is
     for key in emulators.EMULATORS:
@@ -872,6 +872,11 @@ def use_x11(environment):
 
 
 def link_emulator_saves(key):
+    shared, own = SAVES / "kyty", SAVES / "kytyps5"
+    if key == "kytyps5" and shared.is_dir() and not own.exists() and not own.is_symlink():
+        # SBUA's KytyPS5 add-on keeps its saves there: carry on with them
+        with contextlib.suppress(OSError):
+            own.symlink_to("kyty", target_is_directory=True)
     for name in emulators.EMULATORS[key].saves:
         local, saved = EMULATORS_DIR / key / name, SAVES / key / name
         if local.is_symlink():
@@ -887,7 +892,7 @@ def open_emulator(key):
     emulator = emulators.EMULATORS[key]
     if not installed(key):
         subprocess.run(["yad", "--title", emulator.name, "--center", "--borders=14", "--button=OK:0", "--text",
-                        f"{emulator.name} is not installed. Run the add-on's install.sh again while online."],
+                        f"{emulator.name} is not installed. Install the add-on again while online."],
                        check=False)
         return 1
     with in_use():
@@ -940,6 +945,8 @@ def launch_game(arguments):
             # what is set in EmulationStation wins over Kyty's own window
             settings = {**own, **settings}
         command = emulators.command(emulator, folder, files, settings, cpu_info()[0] == "AuthenticAMD") + extra
+        if emulator in ("kytyps5", "kytyplus"):
+            command = emulators.only_known(command)
         environment.update(emulators.environment(emulator))
         use_x11(environment)
     environment.update({key: value for key, value in read_conf().items()
@@ -1058,6 +1065,14 @@ def make_links(links):
 
 def link():
     make_links({ROOT / path: name for path, name in LINKS.items()})
+    for name in ("es_systems_ps5.cfg", "es_features_ps5.cfg"):
+        # another PS5 add-on's uninstaller may have removed them
+        if ES_CONFIG.is_dir() and not os.path.lexists(ES_CONFIG / name):
+            make_links({ES_CONFIG / name: name})
+    for game in converted_games():
+        # the shared libraries moved together with the add-on
+        if (game / "libs").is_symlink() and os.readlink(game / "libs") != str(RUNTIME / "libs"):
+            attach_libraries(game)
     # the rest can take a while, and must not hold up the boot
     subprocess.Popen([sys.executable, str(HOME / "anyps5.py"), "maintain"], start_new_session=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -1117,7 +1132,8 @@ def check_system():
     try:
         version = os.confstr("CS_GNU_LIBC_VERSION").split()[-1]
         good = tuple(map(int, version.split(".")[:2])) >= (2, 38)
-        results.append(("ok" if good else "bad", f"glibc {version}" + ("" if good else ", 2.38 is needed: update Batocera")))
+        results.append(("ok" if good else "bad", f"glibc {version}" +
+     ("" if good else ", 2.38 is needed: update Batocera")))
     except (AttributeError, ValueError, OSError):
         results.append(("warn", "glibc version unknown"))
     folders = [ROOT / p for p in ("usr/lib", "usr/lib64", "lib", "usr/lib/x86_64-linux-gnu")]

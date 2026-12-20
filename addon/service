@@ -1,6 +1,6 @@
 #!/bin/bash
 # Batocera user service: recreates the AnyPS5 symlinks, which a reboot clears.
-ADDON=/userdata/system/anyps5/anyps5.py
+ADDON=/userdata/system/add-ons/anyps5/anyps5.py
 
 case "$1" in
     start)   python3 "$ADDON" link ;;

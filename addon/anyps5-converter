@@ -366,7 +366,7 @@ def main():
     while True:
         rows = list(ACTIONS)
         picture = side_picture()
-        code, choice = yad("--list", "--no-headers", f"--image={picture or ICON}", "--width=600", "--height=440",
+        code, choice = yad("--list", "--no-headers", f"--image={picture or ICON}", "--width=640", "--height=560",
                            "--separator=", "--column=Action", "--button=Close:1", "--button=Open:0",
                            f"--text={heading()}", *rows)
         if code != 0:

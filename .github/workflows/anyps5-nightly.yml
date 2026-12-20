@@ -1,0 +1,147 @@
+name: AnyPS5 nightly
+
+# Builds the newest AnyPS5 source the way the project's own release workflow does,
+# and publishes the converter and Linux libraries here for the "nightly" setting.
+
+on:
+  schedule:
+    - cron: '37 5 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Build even when this revision was already published
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: anyps5-nightly
+  cancel-in-progress: false
+
+env:
+  UPSTREAM: boykopovar/AnyPS5
+
+jobs:
+  check:
+    name: Look for new commits
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.revision.outputs.build }}
+      revision: ${{ steps.revision.outputs.revision }}
+      version: ${{ steps.revision.outputs.version }}
+    steps:
+      - id: revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          revision=$(git ls-remote "https://github.com/$UPSTREAM" HEAD | cut -f1)
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          base=$(git ls-remote --tags --refs "https://github.com/$UPSTREAM" 'v*' | sed 's|.*/||' | grep -E '^v[0-9]+(\.[0-9]+)+$' | sort -V | tail -1)
+          build=true
+          if [ "$FORCE" != true ] && gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" --jq '.[].tag_name' | grep -q -- "-nightly\.[0-9]*\.${revision:0:10}$"; then
+            build=false
+          fi
+          {
+            echo "build=$build"
+            echo "revision=$revision"
+            echo "version=$base-nightly.$(date -u +%Y%m%d%H%M).${revision:0:10}"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    name: Build AnyPS5
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      CCACHE_DIR: ${{ github.workspace }}/ccache
+      CCACHE_MAXSIZE: 4G
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ env.UPSTREAM }}
+          ref: ${{ needs.check.outputs.revision }}
+          path: anyps5
+          submodules: recursive
+          persist-credentials: false
+      - name: Free disk space
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      - name: Install build packages
+        run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ccache ninja-build
+          libpipewire-0.3-dev libpulse-dev libasound2-dev libxrandr-dev libx11-dev libxext-dev
+          libwayland-dev libxkbcommon-dev libegl-dev libdecor-0-dev
+      - uses: actions/cache/restore@v6
+        with:
+          path: ccache
+          key: ccache-${{ needs.check.outputs.revision }}
+          restore-keys: ccache-
+      - name: Configure
+        working-directory: anyps5
+        run: >-
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+      - name: Build the converter
+        working-directory: anyps5
+        run: cmake --build build --target relinker
+      - name: Build the libraries
+        working-directory: anyps5
+        run: cmake --build build --target libs
+      - name: Save the compiler cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@v6
+        with:
+          path: ccache
+          key: ccache-${{ needs.check.outputs.revision }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Package
+        working-directory: anyps5
+        run: python3 tools/package_release.py --platform linux --build build --output dist --version "$VERSION"
+      - name: Check the packages
+        working-directory: anyps5
+        run: |
+          python3 tools/check_linux_release_abi.py "dist/prx-linux-$VERSION.tar.gz"
+          chmod +x "dist/relinker-$VERSION"
+          "dist/relinker-$VERSION" --version
+          tar -tzf "dist/prx-linux-$VERSION.tar.gz" | grep -qx libs/libkernel.prx
+      - uses: actions/upload-artifact@v7
+        with:
+          name: anyps5-nightly
+          path: |
+            anyps5/dist/relinker-${{ needs.check.outputs.version }}
+            anyps5/dist/prx-linux-${{ needs.check.outputs.version }}.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  publish:
+    name: Publish
+    needs: [check, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.check.outputs.version }}
+      REVISION: ${{ needs.check.outputs.revision }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: anyps5-nightly
+          path: dist
+      - name: Create the release
+        run: |
+          notes="Unofficial build of https://github.com/$UPSTREAM/commit/$REVISION for the PS5 add-on's nightly setting. GPL-2.0-only; the source is at that link."
+          gh release create "$VERSION" dist/* --prerelease --target "$GITHUB_SHA" --title "AnyPS5 $VERSION" --notes "$notes"
+      - name: Keep the five newest builds
+        run: |
+          gh api "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name | select(contains("-nightly."))' |
+            awk -F-nightly. '{print $2, $0}' | sort -r | cut -d' ' -f2 | tail -n +6 |
+            while read -r tag; do gh release delete "$tag" --yes --cleanup-tag; done

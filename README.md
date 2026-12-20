@@ -46,7 +46,13 @@ apply to games started there. Games started from EmulationStation use the option
 ## Updates
 
 At each boot the service looks for new official releases of all four, checks them, and converts your games again
-when AnyPS5 changed. A release that needs a newer Batocera is skipped. **Go back to the previous AnyPS5** undoes
+when AnyPS5 changed. 
+**Stable or nightly AnyPS5:** the default is the project's official releases. *Switch AnyPS5 between stable and
+nightly* in the AnyPS5 converter changes to builds of the newest source, which this repository makes every night
+(see its Actions tab and Releases). They have the latest fixes but are untested. KytyPS5, KytyPlus and SharpEmu
+always use their official releases.
+
+A release that needs a newer Batocera is skipped. **Go back to the previous AnyPS5** undoes
 an AnyPS5 update. Turn updates off with `AUTO_UPDATE=no` in `/userdata/system/anyps5/anyps5.conf`.
 
 ## Themes

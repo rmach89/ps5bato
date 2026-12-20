@@ -55,7 +55,9 @@ RUN = Path(os.environ.get("ANYPS5_RUN", "/var/run/anyps5.json"))
 TMP = Path("/tmp")
 
 REPO = "boykopovar/AnyPS5"
-DOWNLOADS = f"https://github.com/{REPO}/releases/download"
+# builds of the newest AnyPS5 source, made every night by this repository's workflow
+NIGHTLY_REPO = "rmach89/ps5bato"
+NIGHTLY = re.compile(r"v[0-9.]+-nightly\.(\d{12})\.[0-9a-f]{10}")
 LATEST_API = "https://api.github.com/repos/{}/releases/latest"
 PINNED = "v0.1.6"
 PINNED_SHA256 = {
@@ -116,6 +118,18 @@ def read_conf():
                 key, value = line.split("=", 1)
                 values[key.strip()] = value.strip()
     return values
+
+
+def set_conf(key, value):
+    lines = CONF.read_text(encoding="utf-8").splitlines() if CONF.is_file() else []
+    kept = [line for line in lines if line.split("=", 1)[0].strip() != key]
+    temporary = CONF.with_suffix(".new")
+    temporary.write_text("\n".join([*kept, f"{key}={value}"]) + "\n", encoding="utf-8")
+    os.replace(temporary, CONF)
+
+
+def channel():
+    return "nightly" if read_conf().get("ANYPS5_CHANNEL", "").lower() == "nightly" else "stable"
 
 
 def cpu_info():
@@ -943,13 +957,41 @@ def sha256(path):
     return digest.hexdigest()
 
 
-def latest_release(repo=REPO):
-    request = urllib.request.Request(LATEST_API.format(repo), headers={"User-Agent": "anyps5-batocera"})
+def ask_github(url, repo):
+    request = urllib.request.Request(url, headers={"User-Agent": "anyps5-batocera"})
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
-            data = json.load(response)
+            return json.load(response)
     except (OSError, ValueError) as error:
         raise AddonError(f"Could not ask GitHub for the latest release of {repo}: {error}") from error
+
+
+def latest_anyps5():
+    """The newest AnyPS5 of the chosen channel: an official release, or a nightly build."""
+    if channel() == "stable":
+        return latest_release()
+    found = []
+    for release in ask_github(f"https://api.github.com/repos/{NIGHTLY_REPO}/releases?per_page=30", NIGHTLY_REPO):
+        build = NIGHTLY.fullmatch(release.get("tag_name") or "")
+        if build and not release.get("draft"):
+            found.append((build.group(1), release))
+    if not found:
+        raise AddonError("No nightly build of AnyPS5 has been published yet.")
+    newest = max(found, key=lambda item: item[0])[1]
+    return newest["tag_name"], {a.get("name"): (a.get("digest") or "").removeprefix("sha256:")
+                                for a in newest.get("assets", [])}
+
+
+def is_newer(version, current):
+    """Changing channel always counts; within one, only a later build does."""
+    new, old = NIGHTLY.fullmatch(version), NIGHTLY.fullmatch(current)
+    if bool(new) != bool(old):
+        return True
+    return new.group(1) > old.group(1) if new else version_key(version) > version_key(current)
+
+
+def latest_release(repo=REPO):
+    data = ask_github(LATEST_API.format(repo), repo)
     version = data.get("tag_name", "")
     if not re.fullmatch(r"[0-9A-Za-z._-]+", version):
         raise AddonError(f"GitHub returned no usable release of {repo}.")
@@ -1090,7 +1132,7 @@ def auto_update():
 def auto_update_anyps5(log):
     for attempt in range(10):
         try:
-            version, digests = latest_release()
+            version, digests = latest_anyps5()
             break
         except AddonError as error:
             problem = error
@@ -1098,7 +1140,7 @@ def auto_update_anyps5(log):
     else:
         log(str(problem))
         return
-    if not runtime_version() or version_key(version) <= version_key(runtime_version()):
+    if not runtime_version() or not is_newer(version, runtime_version()):
         return
     if SKIPPED.is_file() and SKIPPED.read_text().strip() == version:
         return
@@ -1139,7 +1181,7 @@ def rollback():
 def setup(update=False, report=None, local=None, release=None):
     """Installs the official AnyPS5 converter and Linux libraries. Returns (version, changed)."""
     report = report or Report()
-    version, digests = release or (latest_release() if update else (PINNED, PINNED_SHA256))
+    version, digests = release or (latest_anyps5() if update else (PINNED, PINNED_SHA256))
     if runtime_version() == version or (not update and runtime_version()):
         return runtime_version(), False
     names = (f"relinker-{version}", f"prx-linux-{version}.tar.gz")
@@ -1156,7 +1198,8 @@ def setup(update=False, report=None, local=None, release=None):
                 report.message(f"Using {name} from the installer folder")
                 shutil.copyfile(Path(local) / name, work / name)
             else:
-                download(f"{DOWNLOADS}/{version}/{name}", work / name, report)
+                source = NIGHTLY_REPO if NIGHTLY.fullmatch(version) else REPO
+                download(f"https://github.com/{source}/releases/download/{version}/{name}", work / name, report)
             if sha256(work / name) != digests[name]:
                 raise AddonError(f"{name} does not match its published checksum, so it was not installed.")
         report.message("Unpacking the libraries")

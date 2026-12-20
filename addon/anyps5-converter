@@ -163,6 +163,27 @@ def update():
         show("Finished", "\n\n".join(result))
 
 
+def change_channel():
+    if anyps5.channel() == "stable":
+        wanted = "nightly"
+        agreed = ask("Switch to nightly builds?", "You are using official AnyPS5 releases.\n\nNightly builds are made from "
+                     "the newest source every night. They have the latest fixes, but nobody has tested them, and some "
+                     "games may stop working. You can switch back at any time.", "Use nightly builds")
+    else:
+        wanted = "stable"
+        agreed = ask("Switch to official releases?", "You are using nightly AnyPS5 builds.\n\nOfficial releases are "
+                     "tested by the AnyPS5 project, but come out less often.", "Use official releases")
+    if not agreed:
+        return
+    before = anyps5.channel()
+    anyps5.set_conf("ANYPS5_CHANNEL", wanted)
+    result = working(f"Getting the {wanted} AnyPS5", lambda window: anyps5.setup(True, window))
+    if result is None:
+        anyps5.set_conf("ANYPS5_CHANNEL", before)
+        return
+    show(f"AnyPS5 {result[0]} is in use", "Now choose “Convert games again” so your games use it.")
+
+
 def go_back():
     current = anyps5.runtime_version() or "none"
     if not (anyps5.PREVIOUS / "VERSION").is_file():
@@ -211,6 +232,7 @@ ACTIONS = {
     "Check this computer": check,
     "Add PS5 artwork to my themes": artwork,
     "Update AnyPS5 and the emulators": update,
+    "Switch AnyPS5 between stable and nightly": change_channel,
     "Go back to the previous AnyPS5": go_back,
 }
 
@@ -224,7 +246,7 @@ def main():
         return
     while True:
         rows = list(ACTIONS)
-        code, choice = yad("--list", "--no-headers", f"--image={ICON}", "--width=640", "--height=380", "--separator=",
+        code, choice = yad("--list", "--no-headers", f"--image={ICON}", "--width=640", "--height=410", "--separator=",
                            "--column=Action", "--button=Close:1", "--button=Open:0",
                            "--text=Convert decrypted PS5 games so they run on this PC.", *rows)
         if code != 0:

@@ -7,6 +7,8 @@ import html
 import os
 import subprocess
 import sys
+import tempfile
+import time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
@@ -237,6 +239,38 @@ ACTIONS = {
 }
 
 
+def version_lines():
+    """What is installed right now, not what the setting asks for."""
+    version = anyps5.runtime_version()
+    if not version:
+        return "AnyPS5 not installed", ""
+    nightly = anyps5.NIGHTLY.fullmatch(version)
+    if not nightly:
+        return f"AnyPS5 {version}", "Stable"
+    built = time.strptime(nightly.group(1), "%Y%m%d%H%M")
+    return f"AnyPS5 {version.split('-')[0]}", time.strftime("Nightly, %d %b %Y", built)
+
+
+def side_picture():
+    """The icon with the version in the corner below it. Returns the file, or None if it cannot be drawn."""
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+        first, second = version_lines()
+        with Image.open(ICON) as icon:
+            picture = Image.new("RGBA", (icon.width, icon.height + 84), (0, 0, 0, 0))
+            picture.paste(icon.convert("RGBA"), (0, 0))
+        draw = ImageDraw.Draw(picture)
+        # this blue and orange can be read on light and dark windows
+        draw.text((4, icon.height + 32), first, fill="#2f7de1", font=ImageFont.load_default(17))
+        draw.text((4, icon.height + 56), second, font=ImageFont.load_default(17),
+                  fill="#d9731a" if second.startswith("Nightly") else "#2f7de1")
+        target = os.path.join(tempfile.gettempdir(), "anyps5-window.png")
+        picture.save(target)
+        return target
+    except (ImportError, OSError, TypeError, ValueError):
+        return None
+
+
 def main():
     if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
         display = subprocess.run(["getLocalXDisplay"], stdout=subprocess.PIPE, text=True, check=False).stdout.strip()
@@ -246,9 +280,13 @@ def main():
         return
     while True:
         rows = list(ACTIONS)
-        code, choice = yad("--list", "--no-headers", f"--image={ICON}", "--width=640", "--height=410", "--separator=",
+        picture = side_picture()
+        heading = "Convert decrypted PS5 games so they run on this PC."
+        if picture is None:
+            heading += "\n" + ", ".join(line for line in version_lines() if line)
+        code, choice = yad("--list", "--no-headers", f"--image={picture or ICON}", "--width=640", "--height=410", "--separator=",
                            "--column=Action", "--button=Close:1", "--button=Open:0",
-                           "--text=Convert decrypted PS5 games so they run on this PC.", *rows)
+                           f"--text={heading}", *rows)
         if code != 0:
             return
         if choice in ACTIONS:

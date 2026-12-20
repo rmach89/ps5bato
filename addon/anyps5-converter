@@ -328,23 +328,26 @@ def version_lines():
 
 
 def side_picture():
-    """The icon with the version in the corner below it. Returns the file, or None if it cannot be drawn."""
+    """A small copy of the icon for the top of the window, or None if it cannot be made."""
     try:
-        from PIL import Image, ImageDraw, ImageFont
-        first, second = version_lines()
+        from PIL import Image
         with Image.open(ICON) as icon:
-            picture = Image.new("RGBA", (icon.width, icon.height + 84), (0, 0, 0, 0))
-            picture.paste(icon.convert("RGBA"), (0, 0))
-        draw = ImageDraw.Draw(picture)
-        # this blue and orange can be read on light and dark windows
-        draw.text((4, icon.height + 32), first, fill="#2f7de1", font=ImageFont.load_default(17))
-        draw.text((4, icon.height + 56), second, font=ImageFont.load_default(17),
-                  fill="#d9731a" if second.startswith("Nightly") else "#2f7de1")
+            small = icon.convert("RGBA").resize((112, 112), Image.LANCZOS)
         target = os.path.join(tempfile.gettempdir(), "anyps5-window.png")
-        picture.save(target)
+        small.save(target)
         return target
-    except (ImportError, OSError, TypeError, ValueError):
+    except (ImportError, OSError, ValueError):
         return None
+
+
+def heading():
+    """The text beside the icon: what the app does, then the AnyPS5 version in blue (orange when nightly)."""
+    first, second = version_lines()
+    colour = "#d9731a" if second.startswith("Nightly") else "#2f7de1"
+    version = " · ".join(html.escape(line) for line in (first, second) if line)
+    return ("<span size='large'><b>AnyPS5 converter</b></span>\n"
+            "Convert decrypted PS5 games so they run on this PC.\n\n"
+            f"<span foreground='{colour}'>{version}</span>")
 
 
 def main():
@@ -363,12 +366,9 @@ def main():
     while True:
         rows = list(ACTIONS)
         picture = side_picture()
-        heading = "Convert decrypted PS5 games so they run on this PC."
-        if picture is None:
-            heading += "\n" + ", ".join(line for line in version_lines() if line)
-        code, choice = yad("--list", "--no-headers", f"--image={picture or ICON}", "--width=640", "--height=450", "--separator=",
-                           "--column=Action", "--button=Close:1", "--button=Open:0",
-                           f"--text={heading}", *rows)
+        code, choice = yad("--list", "--no-headers", f"--image={picture or ICON}", "--width=600", "--height=440",
+                           "--separator=", "--column=Action", "--button=Close:1", "--button=Open:0",
+                           f"--text={heading()}", *rows)
         if code != 0:
             return
         if choice in ACTIONS:

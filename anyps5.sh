@@ -37,6 +37,11 @@ copy_files() {
         name=$(basename "$file")
         case "$name" in
             service) continue ;;
+            launcher)
+                mkdir -p "$ADDON/launcher"
+                cp -r "$file/." "$ADDON/launcher/"
+                continue
+                ;;
             anyps5.conf) [ -e "$ADDON/anyps5.conf" ] && continue ;;
         esac
         cp "$file" "$ADDON/$name"

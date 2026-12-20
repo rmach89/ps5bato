@@ -19,6 +19,7 @@ anyps5.py check                    check this machine against AnyPS5's requireme
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import errno
 import fcntl
 import hashlib
@@ -784,15 +785,20 @@ def hotkeys(*arguments):
                        timeout=10, check=False)
 
 
-def game_environment(options):
+def game_environment(options, emulator):
     environment = dict(os.environ)
     environment.update({
         "HOME": str(USERDATA / "system"),
         "ANYPS5_FULLSCREEN": "1",
         "ANYPS5_LANGUAGE": "auto",
-        # EmulationStation numbers buttons without HIDAPI, and the mappings below use its numbers
-        "SDL_JOYSTICK_HIDAPI": "0",
     })
+    if emulator not in ("kytyps5", "kytyplus"):
+        # EmulationStation numbers buttons without HIDAPI, and the mappings below use its numbers.
+        # Kyty needs HIDAPI for the DualSense's haptics and light bar.
+        environment["SDL_JOYSTICK_HIDAPI"] = "0"
+    if environment.get("SDL_GAMECONTROLLERCONFIG"):
+        # made by Batocera's launcher
+        return environment
     mappings = []
     for player in range(1, 5):
         name, guid = options.get(f"p{player}name"), options.get(f"p{player}guid")
@@ -911,11 +917,109 @@ def open_emulator(key):
 
 
 def launch(arguments):
+    code = launch_through_batocera(arguments)
+    if code is not None:
+        return code
     with in_use():
         return launch_game(arguments)
 
 
-def launch_game(arguments):
+def launch_through_batocera(arguments):
+    """Has Batocera's own launcher start the game, so its controller, display and other options apply.
+
+    Returns None when that did not work and the game still has to be started."""
+    tool = shutil.which("batocera-launch") or shutil.which("emulatorlauncher")
+    if not tool or read_conf().get("BATOCERA_LAUNCHER", "yes").lower() in ("0", "no", "off", "false"):
+        return None
+    options = read_options(arguments)
+    rom = Path(options.get("rom", "/nonexistent"))
+    try:
+        chosen = choose_emulator(options.get("emulator", ""), game_of_file(rom.resolve())) if rom.exists() else None
+    except AddonError:
+        chosen = None
+    if chosen is None:
+        # launch_game explains what is wrong
+        return None
+    # the launcher stops without a default emulator, also when another one is asked for
+    if not emulators.read_all(BATOCERA_CONF, "ps5", options["rom"]).get("emulator"):
+        set_default_emulator()
+    command = [tool]
+    for name, value in {"system": "ps5", **options, "emulator": "anyps5", "core": chosen}.items():
+        command += [f"-{name}", value]
+    started = Path(tempfile.mkdtemp(prefix="anyps5-launch-")) / "started"
+    script = str(HOME / "anyps5.py")
+    environment = {
+        **os.environ,
+        "PYTHONPATH": os.pathsep.join(filter(None, (str(HOME / "launcher"), os.environ.get("PYTHONPATH")))),
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "ANYPS5_SCRIPT": script,
+        "ANYPS5_STOP": f"{sys.executable} {script} stop",
+        "ANYPS5_STARTED": str(started),
+        "ANYPS5_OPTIONS": json.dumps({**options, "emulator": chosen}),
+    }
+    process, cancelled = None, False
+
+    def forward(*_):
+        nonlocal cancelled
+        cancelled = True
+        if process is not None and process.poll() is None:
+            stop()
+            process.terminate()
+
+    signal.signal(signal.SIGTERM, forward)
+    try:
+        process = subprocess.Popen(command, env=environment)
+        deadline = time.monotonic() + 60
+        while process.poll() is None and not started.exists():
+            if time.monotonic() > deadline:
+                print(f"{tool} did not get to the game within a minute", file=sys.stderr)
+                process.terminate()
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    process.wait(10)
+                process.kill()
+                break
+            time.sleep(0.1)
+        code = process.wait()
+        if started.exists():
+            return code
+        if cancelled:
+            return 0
+        print(f"{tool} did not start the game (exit code {code}); starting it directly", file=sys.stderr)
+        return None
+    except OSError as error:
+        print(f"{tool}: {error}", file=sys.stderr)
+        return None
+    finally:
+        shutil.rmtree(started.parent, ignore_errors=True)
+
+
+def set_default_emulator():
+    tool = shutil.which("batocera-settings-set")
+    for key in ("ps5.emulator", "ps5.core") if tool else ():
+        subprocess.run([tool, key, "anyps5"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+
+
+def run_for_batocera():
+    """Called by Batocera's launcher through the plug-ins in launcher/."""
+    Path(os.environ["ANYPS5_STARTED"]).touch()
+    options = json.loads(os.environ["ANYPS5_OPTIONS"])
+    for name in ("ANYPS5_STARTED", "ANYPS5_OPTIONS", "ANYPS5_SCRIPT", "ANYPS5_STOP"):
+        os.environ.pop(name, None)
+    paths = [path for path in os.environ.pop("PYTHONPATH", "").split(os.pathsep)
+             if path and path != str(HOME / "launcher")]
+    if paths:
+        os.environ["PYTHONPATH"] = os.pathsep.join(paths)
+    with in_use():
+        return launch_game(options, batocera=True)
+
+
+def end_with_parent():
+    """In the game's process: Batocera's launcher may kill us, and the game must not stay behind."""
+    with contextlib.suppress(OSError, AttributeError):
+        ctypes.CDLL(None).prctl(1, signal.SIGTERM)
+
+
+def read_options(arguments):
     options, index = {}, 0
     while index < len(arguments):
         if arguments[index].startswith("-") and index + 1 < len(arguments):
@@ -923,6 +1027,12 @@ def launch_game(arguments):
             index += 2
         else:
             index += 1
+    return options
+
+
+def launch_game(arguments, batocera=False):
+    """Starts a game. batocera: its launcher called us, and takes care of hotkeys, power and video mode."""
+    options = arguments if batocera else read_options(arguments)
     rom = Path(options.get("rom", "/nonexistent"))
     if not rom.exists():
         return launch_failed("This PS5 game was not found.")
@@ -932,7 +1042,7 @@ def launch_game(arguments):
     except AddonError as error:
         return launch_failed(str(error))
     settings = emulators.read_settings(BATOCERA_CONF, "ps5", options["rom"], emulator)
-    environment = game_environment(options)
+    environment = game_environment(options, emulator)
     if emulator == "anyps5":
         folder, command = rom, [str(rom / "app.elf")]
         if not os.access(command[0], os.X_OK):
@@ -964,23 +1074,27 @@ def launch_game(arguments):
             process.terminate()
 
     signal.signal(signal.SIGTERM, forward)
-    batocera = {name: value for name, value in emulators.read_all(BATOCERA_CONF, "ps5", options["rom"]).items()
+    own = {} if batocera else {
+        name: value for name, value in emulators.read_all(BATOCERA_CONF, "ps5", options["rom"]).items()
                 if name in power.NAMES and value not in ("", "auto")}
-    with power.applied(batocera, emulators.read_shared(BATOCERA_CONF)) as processors:
+    with contextlib.nullcontext() if batocera else power.applied(
+            own, emulators.read_shared(BATOCERA_CONF)) as processors:
         if processors:
             # the game inherits this
             with contextlib.suppress(OSError):
                 os.sched_setaffinity(0, processors)
         with open(log_path, "wb") as log:
-            process = subprocess.Popen(command, cwd=folder, env=environment,
+            process = subprocess.Popen(command, cwd=folder, env=environment, preexec_fn=end_with_parent,
                                        stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
             RUN.write_text(json.dumps({"pid": process.pid, "game": str(folder), "stopped": False}))
             try:
-                hotkeys("--new-context", "anyps5",
-                        json.dumps({"exit": f"{sys.executable} {HOME / 'anyps5.py'} stop"}))
+                if not batocera:
+                    hotkeys("--new-context", "anyps5",
+                            json.dumps({"exit": f"{sys.executable} {HOME / 'anyps5.py'} stop"}))
                 code = process.wait()
             finally:
-                hotkeys("--default-context")
+                if not batocera:
+                    hotkeys("--default-context")
                 try:
                     stopped = json.loads(RUN.read_text()).get("stopped", False)
                 except (OSError, ValueError):
@@ -1487,6 +1601,8 @@ def main(arguments):
             return 0
         if command == "launch":
             return launch(rest)
+        if command == "run" and os.environ.get("ANYPS5_OPTIONS"):
+            return run_for_batocera()
         if command == "open" and rest and rest[0] in emulators.EMULATORS:
             return open_emulator(rest[0])
         if command == "stop":

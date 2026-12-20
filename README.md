@@ -53,6 +53,10 @@ KytyPS5, KytyPlus and SharpEmu have their own F1 entries, which open their own w
 in a Kyty window, controls included, also applies to games started from EmulationStation, unless EmulationStation's
 own options say otherwise. SharpEmu's window settings apply only to games started there.
 
+**How games start:** through Batocera's own launcher, like its built-in emulators, so its controller setup, screen and
+power options, overlay and start/stop scripts apply. If that launcher cannot start a game, the add-on starts it itself.
+`BATOCERA_LAUNCHER=no` in `anyps5.conf` always does the latter.
+
 ## Updates
 
 At each boot the service looks for new official releases of all four, checks them, and converts your games again

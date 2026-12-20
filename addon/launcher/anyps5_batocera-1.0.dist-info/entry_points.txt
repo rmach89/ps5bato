@@ -1,0 +1,2 @@
+[batocera_launch.emulators]
+anyps5 = anyps5_batocera:AnyPS5

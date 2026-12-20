@@ -42,6 +42,10 @@ main() {
     undo_setup /userdata/system/anyps5
     rm -rf /userdata/system/anyps5
 
+    if [ -f /userdata/system/batocera.conf ]; then
+        sed -i '/^ps5\.emulator=anyps5$/d; /^ps5\.core=anyps5$/d' /userdata/system/batocera.conf
+    fi
+
     if [ -f /userdata/system/services/anyps5 ]; then
         batocera-services disable anyps5
         rm -f /userdata/system/services/anyps5

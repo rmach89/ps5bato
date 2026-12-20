@@ -1,0 +1,10 @@
+{
+  "name": "AnyPS5",
+  "description": "Experimental PS5 emulators (AnyPS5, KytyPS5, KytyPlus, SharpEmu) - adds a PlayStation 5 system to EmulationStation.",
+  "categories": [
+    "Emulators"
+  ],
+  "install": "curl -L https://github.com/rmach89/ps5bato/raw/refs/heads/main/anyps5.sh | bash",
+  "uninstall": "curl -Ls https://github.com/rmach89/ps5bato/raw/refs/heads/main/anyps5_uninstall.sh | bash",
+  "added": "2026-12-20"
+}

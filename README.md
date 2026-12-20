@@ -41,7 +41,7 @@ hidden in the game list.
 
 | File type | Opened by |
 |---|---|
-| `.ps5` (a game folder) | AnyPS5 if converted, else KytyPS5, KytyPlus, SharpEmu |
+| `.ps5` (a game folder) | KytyPS5 (default), KytyPlus, SharpEmu; AnyPS5 once converted |
 | `.elf` `.bin` `.self` (a program, such as `eboot.bin`) | KytyPS5, KytyPlus, SharpEmu |
 | `.json` (a game's `param.json`) | Starts the game it belongs to |
 | `.zar` | KytyPS5, KytyPlus, SharpEmu |

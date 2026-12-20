@@ -19,7 +19,7 @@ decrypted. No games, firmware or keys are included.
 
 Over SSH or in a terminal on Batocera:
 
-    curl -L https://github.com/rmach89/ps5bato/raw/refs/heads/main/anyps5.sh | bash
+    curl -L https://github.com/rmach89/ps5bato/raw/refs/heads/main/install.sh | bash
 
 This downloads about 350 MB from the projects' official releases and checks each file against its checksum.
 EmulationStation restarts at the end. Run the same command again to update the add-on itself.
@@ -111,7 +111,7 @@ Games run as root on Batocera, with no sandbox. Only run games you trust.
 
 ## Remove
 
-    curl -L https://github.com/rmach89/ps5bato/raw/refs/heads/main/anyps5_uninstall.sh | bash
+    curl -L https://github.com/rmach89/ps5bato/raw/refs/heads/main/install.sh | bash -s -- --uninstall
 
 Games and saves are kept.
 

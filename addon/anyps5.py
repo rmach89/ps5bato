@@ -1482,7 +1482,7 @@ def linked():
 
 # The relay that turns a sent log into an issue on the repository (relay/ in the repository). LOG_RELAY in
 # anyps5.conf overrides it.
-LOG_RELAY = ""
+LOG_RELAY = "https://ps5bato-log-relay.rmachnowski2000.workers.dev/"
 GAME_LOGS = ("anyps5.log", "kytyps5.log", "kytyplus.log", "sharpemu.log")
 OTHER_LOGS = ("anyps5-convert.log", "anyps5-update.log")
 

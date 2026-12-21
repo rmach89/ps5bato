@@ -115,6 +115,8 @@ where it comes from, so you can take the box front from one site and the box bac
 place EmulationStation can show: picture, box front, box back, 3D box, logo, fan art, title screen and video. The
 artwork a game already has is listed first and stays unless you tick something else for its place. With several
 games you can also let it pick automatically. (EmulationStation has no place for a spine.)
+**Box in the game list** under **Artwork sites and logins** sets which box EmulationStation shows by default: the
+box front (the default) or the 3D box.
 
 | Site | What it needs, under **Artwork sites and logins** |
 |---|---|

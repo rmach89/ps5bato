@@ -35,6 +35,14 @@ SLOTS = (("image", "Picture", ("screenshot", "box"), "image"), ("thumbnail", "Bo
          ("marquee", "Logo", ("logo",), "marquee"), ("fanart", "Fan art", ("fanart",), "fanart"),
          ("titleshot", "Title screen", ("titleshot",), "titleshot"), ("video", "Video", ("video",), "video"))
 PER_KIND = 4  # pictures of one kind offered from one site
+
+
+def slots(box="front"):
+    """SLOTS, with the box in the game list taken from 3D boxes first when BOX=3d."""
+    if box != "3d":
+        return SLOTS
+    return tuple((field, name, ("box3d", "box"), ending) if field == "thumbnail" else (field, name, kinds, ending)
+                 for field, name, kinds, ending in SLOTS)
 MAX_PICTURE = 40 * 1024 * 1024
 MAX_VIDEO = 200 * 1024 * 1024
 
@@ -436,6 +444,7 @@ class Scraper:
         self.folder = Path(folder)
         self.sites = {name: CLASSES[name](settings, report, folder) for name in settings.order()}
         self.videos = settings.get("VIDEOS", "no") == "yes"
+        self.slots = slots(settings.get("BOX", "front"))
         self.report, self.problems = report, {}
 
     def look_up(self, title):
@@ -469,7 +478,7 @@ class Scraper:
     def offers(self, found):
         """[(slot, picture)] in slot order, each picture once per slot."""
         offers = []
-        for slot in SLOTS:
+        for slot in self.slots:
             if slot[0] == "video" and not self.videos:
                 continue
             seen = set()
@@ -501,7 +510,7 @@ class Scraper:
         work = Path(tempfile.mkdtemp(prefix=".artwork-", dir=self.folder))
         try:
             files, choices = {}, []
-            for slot in SLOTS:
+            for slot in self.slots:
                 if current and current.get(slot[0]):
                     choices.append({"field": slot[0], "label": slot[1], "site": "Keep the current one",
                                     "file": current[slot[0]], "url": ""})
@@ -533,7 +542,7 @@ class Scraper:
                 done.add(choice["field"])
                 if not choice["url"]:
                     continue  # kept as it is
-                slot = next(slot for slot in SLOTS if slot[0] == choice["field"])
+                slot = next(slot for slot in self.slots if slot[0] == choice["field"])
                 folder = "videos" if slot[0] == "video" else "images"
                 self.report.check()
                 self.report.message(f"{title}: saving {slot[1].lower()} from {choice['site']}")

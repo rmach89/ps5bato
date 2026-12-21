@@ -29,7 +29,36 @@ SCREENSCRAPER_PS5, IGDB_PS5, THEGAMESDB_PS5, LAUNCHBOX_PS5 = 284, 167, 4980, "So
 SECRETS = {"SS_DEVID", "SS_DEVPASSWORD", "SS_PASSWORD", "IGDB_SECRET", "TGDB_KEY", "SGDB_KEY", "RAWG_KEY", "GB_KEY",
            "MOBY_KEY"}
 RAWG_PS5 = 187
-DETAILS = ("desc", "rating", "releasedate", "developer", "publisher", "genre", "players")
+DETAILS = ("desc", "rating", "releasedate", "developer", "publisher", "genre", "genres", "players")
+# EmulationStation's own genre numbers (its genres.xml, the same as ScreenScraper's), for its genre filter.
+# Words in the sites' genre names, most specific first; a sub-genre comes after its parent, as EmulationStation
+# writes them.
+GENRE_WORDS = (("action rpg", "8,20688"), ("action role", "8,20688"), ("japanese rpg", "8,20696"),
+               ("jrpg", "8,20696"), ("tactical rpg", "8,20694"), ("mmo", "8,20690"), ("role", "8"), ("rpg", "8"),
+               ("first-person shooter", "2646,3024"), ("first person shooter", "2646,3024"), ("fps", "2646,3024"),
+               ("third-person shooter", "2646,2899"), ("third person shooter", "2646,2899"),
+               ("shoot'em up", "79"), ("shmup", "79"), ("shooter", "2646"), ("shoot", "2646"),
+               ("survival horror", "20680"), ("horror", "20680"), ("point-and-click", "13,3237"),
+               ("point and click", "13,3237"), ("visual novel", "13,20674"), ("interactive movie", "13,20676"),
+               ("adventure", "13"), ("platform", "7"), ("beat", "1"), ("hack and slash", "10"),
+               ("fight", "14"), ("racing", "28"), ("driving", "28"), ("strategy", "27"), ("puzzle", "26"),
+               ("simulat", "40"), ("music", "425"), ("rhythm", "425,2925"), ("party", "34"),
+               ("compilation", "34"), ("soccer", "685,2847"), ("football", "685,2846"),
+               ("basketball", "685,2852"), ("golf", "685,2913"), ("tennis", "685,2867"), ("sport", "685"),
+               ("pinball", "31"), ("board", "33"), ("card", "2872"), ("educational", "30"), ("casual", "171"),
+               ("action", "10"))
+
+
+def genre_ids(text):
+    """EmulationStation's genre numbers for a site's genre names, such as "Action, Adventure"."""
+    ids = []
+    for part in re.split(r"[,/;|]", (text or "").lower()):
+        part = part.strip()
+        for word, numbers in GENRE_WORDS:
+            if word in part:
+                ids += [n for n in numbers.split(",") if n not in ids]
+                break
+    return ",".join(ids)
 PICTURES = ("screenshot", "box", "boxback", "box3d", "logo", "fanart", "titleshot", "disc")
 # What EmulationStation can show, and the kinds of artwork each can take:
 # (gamelist field, name in the windows, kinds, file name ending)
@@ -37,7 +66,13 @@ SLOTS = (("image", "Picture", ("screenshot", "box"), "image"), ("thumbnail", "Bo
          ("boxback", "Box back", ("boxback",), "boxback"), ("boxart", "3D box", ("box3d",), "box3d"),
          ("marquee", "Logo", ("logo",), "marquee"), ("fanart", "Fan art", ("fanart",), "fanart"),
          ("titleshot", "Title screen", ("titleshot",), "titleshot"), ("cartridge", "Disc", ("disc",), "disc"),
-         ("video", "Video", ("video",), "video"))
+         ("video", "Video", ("video",), "video"), ("manual", "Manual", ("manual",), "manual"))
+# not pictures: no preview, and their own folder in the ROM folder
+FILES = {"video": "videos", "manual": "manuals"}
+
+
+def media_folder(field):
+    return FILES.get(field, "images")
 PER_KIND = 4  # pictures of one kind offered from one site
 
 
@@ -227,14 +262,18 @@ class ScreenScraper:
                  "releasedate": date(first(game.get("dates"))), "developer": text(game.get("developpeur")),
                  "publisher": text(game.get("editeur")), "genre": ", ".join(g for g in genres if g),
                  "players": text(game.get("joueurs"))}
+        # ScreenScraper's genre numbers are EmulationStation's own
+        numbers = [str(g["id"]) for g in game.get("genres") or [] if isinstance(g, dict) and str(g.get("id", "")).isdigit()]
+        if numbers:
+            found["genres"] = ",".join(dict.fromkeys(numbers))
         media = self.by_region(game.get("medias"))
         found["pictures"] = []
         for name, types in (("screenshot", ("ss",)), ("box", ("box-2D",)), ("boxback", ("box-2D-back",)),
                             ("box3d", ("box-3D",)), ("logo", ("wheel-hd", "wheel")), ("fanart", ("fanart",)),
                             ("titleshot", ("sstitle",)), ("disc", ("support-2D",)),
-                            ("video", ("video-normalized", "video"))):
+                            ("video", ("video-normalized", "video")), ("manual", ("manuel",))):
             urls = list(dict.fromkeys(m["url"] for kind in types for m in media if m.get("type") == kind and m.get("url")))
-            found["pictures"] += [(name, url) for url in urls[:1 if name == "video" else PER_KIND]]
+            found["pictures"] += [(name, url) for url in urls[:1 if name in FILES else PER_KIND]]
         return found
 
 
@@ -628,13 +667,16 @@ def save_media(url, folder, stem):
             raise SiteError("not found") from None
     else:
         mark = RELAY_MARK if RELAY and url.startswith(RELAY.rstrip("/") + "/artwork/") else None
-        body = fetch(url, headers=mark, limit=MAX_VIDEO if stem.endswith("-video") else MAX_PICTURE, timeout=90)
+        body = fetch(url, headers=mark, limit=MAX_VIDEO if stem.endswith(("-video", "-manual")) else MAX_PICTURE,
+                     timeout=90)
     extension = (".png" if body.startswith(b"\x89PNG") else ".jpg" if body.startswith(b"\xff\xd8\xff")
-                 else ".webp" if body[:4] == b"RIFF" and body[8:12] == b"WEBP" else ".mp4" if body[4:8] == b"ftyp" else "")
-    if not extension or (extension == ".mp4") != stem.endswith("-video"):
+                 else ".webp" if body[:4] == b"RIFF" and body[8:12] == b"WEBP" else ".mp4" if body[4:8] == b"ftyp"
+                 else ".pdf" if body.startswith(b"%PDF") else "")
+    if not extension or (extension == ".mp4") != stem.endswith("-video") or (extension == ".pdf") != stem.endswith(
+            "-manual"):
         return ""
     folder.mkdir(parents=True, exist_ok=True)
-    for old in (".png", ".jpg", ".webp", ".mp4"):
+    for old in (".png", ".jpg", ".webp", ".mp4", ".pdf"):
         (folder / f"{stem}{old}").unlink(missing_ok=True)
     (folder / f"{stem}{extension}").write_bytes(body)
     return f"{stem}{extension}"
@@ -683,6 +725,10 @@ class Scraper:
                 for key, value in result.items():
                     if value:
                         found.setdefault(key, []).append(value)
+        if "genres" not in found and found.get("genre"):
+            ids = genre_ids(found["genre"][0])
+            if ids:
+                found["genres"] = [ids]
         return found, sources
 
     def offers(self, found):
@@ -714,10 +760,9 @@ class Scraper:
                 self.report.check()
                 self.report.message(f"{title}: downloading {slot[1].lower()}")
                 with contextlib.suppress(SiteError):
-                    name = save_media(picture["url"], roms / ("videos" if slot[0] == "video" else "images"),
-                                      f"{stem}-{slot[3]}")
+                    name = save_media(picture["url"], roms / media_folder(slot[0]), f"{stem}-{slot[3]}")
                     if name:
-                        saved[slot[0]] = f"./{'videos' if slot[0] == 'video' else 'images'}/{name}"
+                        saved[slot[0]] = f"./{media_folder(slot[0])}/{name}"
             return saved
         work = Path(tempfile.mkdtemp(prefix=".artwork-", dir=self.folder))
         try:
@@ -734,7 +779,7 @@ class Scraper:
                     if offer_slot is not slot:
                         continue
                     url = picture["url"]
-                    if slot[0] != "video" and url not in files:
+                    if slot[0] not in FILES and url not in files:
                         self.report.check()
                         self.report.message(f"{title}: getting {picture['site']} pictures to choose from")
                         try:
@@ -742,9 +787,9 @@ class Scraper:
                         except SiteError:
                             name = ""
                         files[url] = work / name if name else None
-                    if slot[0] == "video" or files.get(url):
+                    if slot[0] in FILES or files.get(url):
                         choices.append({"field": slot[0], "label": slot[1], "site": picture["site"],
-                                        "file": str(files[url]) if slot[0] != "video" else "", "url": url})
+                                        "file": str(files[url]) if slot[0] not in FILES else "", "url": url})
                 if keep and prefer_3d:
                     choices.append({"field": slot[0], "label": slot[1], "site": "Keep the current one",
                                     "file": current[slot[0]], "url": ""})
@@ -774,7 +819,7 @@ class Scraper:
                 if not choice["url"]:
                     continue  # kept as it is
                 slot = next(slot for slot in self.slots if slot[0] == choice["field"])
-                folder = "videos" if slot[0] == "video" else "images"
+                folder = media_folder(slot[0])
                 self.report.check()
                 self.report.message(f"{title}: saving {slot[1].lower()} from {choice['site']}")
                 try:

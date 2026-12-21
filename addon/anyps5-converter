@@ -297,17 +297,21 @@ def convert(folder, relink=True):
     body = f"{title} is in:\n{final}"
     if warnings:
         body += "\n\nNotes:\n" + "\n".join(warnings[:10])
-    code, name = yad("--entry", "--width=720", f"--entry-text={suggested}", "--button=Save:0",
+    code, name = yad("--entry", "--width=720", f"--entry-text={suggested}", "--button=Save and get artwork:2",
+                     "--button=Save:0",
                      f"--text=<b>{'Conversion finished' if relink else 'Game added'}</b>\n\n{html.escape(body)}"
                      "\n\nIt will be under PlayStation 5 when you close the file manager.\n"
                      "Name in the game list (you can change it later in EmulationStation):")
     name = " ".join((name or "").split())
-    if code == 0 and name and name != suggested:
+    if code in (0, 2) and name and name != suggested:
         try:
             anyps5.set_game_name(final, name)
         except (OSError, ValueError, anyps5.ET.ParseError):
             show("The name was not changed", "The game list could not be read. Rename the game in EmulationStation.")
     anyps5.refresh_game_list()
+    if code == 2:
+        # the artwork window for this game straight away, searched by its own title
+        scrape_games([anyps5.Path(final)], title)
 
 
 def choose_and_convert(relink=True):
@@ -475,7 +479,6 @@ def choose_games():
 
 
 def scrape():
-    settings = anyps5.scraper_settings()
     games = choose_games()
     if not games:
         return
@@ -496,6 +499,13 @@ def scrape():
             return
         if code == 2:
             choose = None
+    scrape_games(games, title, choose, pick=choose is not None)
+
+
+def scrape_games(games, title=None, choose=None, pick=True):
+    """Gets artwork for games; with pick, the artwork window opens for each one."""
+    choose = choose or (choose_artwork if pick else None)
+    settings = anyps5.scraper_settings()
     names = ", ".join(anyps5.scraper.SITES[name] for name in settings.order())
     result = working(f"Asking {names}", lambda window: anyps5.scrape(games, window, title, choose))
     if result is None:
@@ -815,6 +825,14 @@ def updates():
     return UPDATES.get("names", [])
 
 
+def unscraped():
+    """How many games have no artwork yet."""
+    try:
+        return len(anyps5.games_without_artwork())
+    except (OSError, ValueError):
+        return 0
+
+
 def tall_picture():
     """The icon with the version under it, and "Update available" when there is one, for the left side of the
     window. None if it cannot be drawn. It stays 380 pixels tall: taller, and the window gives it a scroll bar."""
@@ -827,11 +845,18 @@ def tall_picture():
             picture.paste(icon.convert("RGBA"), (0, 0))
             top = icon.height
         draw = ImageDraw.Draw(picture)
-        # PlayStation button colours: blue for the version, pink for nightly, green for an update
-        draw.text((4, top + 32), first, fill="#4f86d9", font=font)
-        draw.text((4, top + 56), second, font=font, fill="#d77fbf" if second.startswith("Nightly") else "#4f86d9")
+        # PlayStation button colours: blue for the version, pink for nightly, green for an update, red for games
+        # that have no artwork yet (they are only pointed out: artwork is fetched when asked for)
+        draw.text((4, top + 24), first, fill="#4f86d9", font=font)
+        draw.text((4, top + 48), second, font=font, fill="#d77fbf" if second.startswith("Nightly") else "#4f86d9")
+        line = top + 76
         if updates():
-            draw.text((4, top + 88), "Update available", fill="#2ec4a7", font=font)  # PlayStation green
+            draw.text((4, line), "Update available", fill="#2ec4a7", font=font)
+            line += 24
+        waiting = unscraped()
+        if waiting:
+            draw.text((4, line), f"{waiting} new game{'s' if waiting != 1 else ''} to scrape", fill="#e5343f",
+                      font=font)
         target = os.path.join(tempfile.gettempdir(), "anyps5-window-side.png")
         picture.save(target)
         return target
@@ -916,6 +941,9 @@ def heading():
     version = " · ".join(html.escape(line) for line in (first, second) if line)
     names = updates()
     note = "\n<span foreground='#2ec4a7'>Update available</span>" if names else ""
+    waiting = unscraped()
+    if waiting:
+        note += f"\n<span foreground='#e5343f'>{waiting} new game{'s' if waiting != 1 else ''} to scrape</span>"
     return ("<span size='large'><b>AnyPS5 converter</b></span>\n"
             "Convert decrypted PS5 games so they run on this PC.\n\n"
             f"<span foreground='{colour}'>{version}</span>{note}")

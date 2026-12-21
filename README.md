@@ -152,7 +152,10 @@ only (SteamGridDB, which is not sorted by console, by the exact name), and what 
 the next. A game without a clear match is left alone; choose
 it by itself to search for another name. The game's own pictures (its backgrounds and icon, in its `sce_sys` folder)
 are offered too, as *From the game*, so a game no site knows yet still gets artwork. Disc pictures are saved as the
-game's cartridge.
+game's cartridge. Genres are also saved as EmulationStation's own genre numbers, so its genre filter finds the games.
+
+Artwork is only fetched when you ask: the converter shows **N new games to scrape** under its version when games
+have none yet, and **Save and get artwork** at the end of a conversion opens the artwork window for that game.
 
 **Kid mode:** each game is marked as a kid game, or not, from the age rating in its own details: rated 10 or younger
 shows in EmulationStation's Kid mode, anything older does not. This happens when the converter opens and at each boot,
@@ -160,7 +163,8 @@ once per game, so changing a game's *Kidgame* in EmulationStation's metadata edi
 
 You can pick the artwork yourself: for each game, a window shows every picture the sites have, with a preview and
 where it comes from, so you can take the box front from one site and the box back from another. You choose for each
-place EmulationStation can show: picture, box front, box back, 3D box, logo, fan art, title screen, disc and video. The
+place EmulationStation can show: picture, box front, box back, 3D box, logo, fan art, title screen, disc, video and
+manual (ScreenScraper has PDF manuals for a few games). The
 artwork a game already has is listed first and stays unless you tick something else for its place. With several
 games you can also let it pick automatically. (EmulationStation has no place for a spine.)
 **Box in the game list**, under **Settings > Artwork sites and logins**, sets which box EmulationStation shows by

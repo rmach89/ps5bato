@@ -516,6 +516,25 @@ def all_games():
             or p.suffix.lower() in emulators.PROGRAMS and p.is_file()]
 
 
+def games_without_artwork():
+    """The games in the list that have no picture or box yet, for the converter to point out."""
+    try:
+        root = ET.parse(ROMS / "gamelist.xml").getroot()
+    except (OSError, ET.ParseError):
+        return []
+    games = {f"./{path.name}": path for path in all_games()}
+    found = []
+    for entry in root.findall("game"):
+        key = entry.findtext("path") or ""
+        # the game's own icon, put in when it was added, is not artwork from a scrape
+        pictures = [(entry.findtext(field) or "").strip() for field in ("image", "thumbnail", "boxart")]
+        if key in games and (entry.findtext("hidden") or "").lower() != "true" and not any(
+                picture and not picture.startswith(key + "/") for picture in pictures):
+            found.append(games[key])
+    listed = {entry.findtext("path") for entry in root.findall("game")}
+    return found + [path for key, path in games.items() if key not in listed]
+
+
 def converted_games():
     if not ROMS.is_dir():
         return []

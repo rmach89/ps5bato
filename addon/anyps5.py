@@ -1320,7 +1320,7 @@ def check_system():
     results.append(("ok", "Vulkan is present") if vulkan else ("bad", "Vulkan (libvulkan.so.1) is missing"))
     if not Path("/dev/udmabuf").exists():
         results.append(("warn", "/dev/udmabuf is missing: AnyPS5 games on AMD and Intel graphics may be slower "
-                                 "or fail. It comes with Batocera 44 (not needed with NVIDIA)"))
+                                 "or fail. Batocera has to include it in its kernel; this add-on cannot add it (not needed with NVIDIA)"))
     return results
 
 

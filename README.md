@@ -16,6 +16,12 @@ You need an x86_64 PC with AVX2 and Vulkan 1.3, Batocera 44 (earlier versions ma
 extracted and decrypted. No games, firmware or keys are included. With AMD or Intel graphics, AnyPS5 is faster when
 Batocera has `/dev/udmabuf`; the installer says whether yours does.
 
+**About `/dev/udmabuf`:** Batocera's releases do not include it, and this add-on cannot add it: it is part of the
+Linux kernel, so Batocera has to turn it on in its own kernel (`CONFIG_UDMABUF`). In December 2026 it is turned on in
+Batocera's development code, so it should come with a later Batocera update. Without it, AnyPS5 on AMD and Intel
+graphics copies memory instead of sharing it, which is slower and can make some games draw wrongly. NVIDIA's own
+driver does not use it, and KytyPS5, KytyPlus and SharpEmu do not need it.
+
 **Tested** on Batocera 44 with a Ryzen 9 7950X and AMD graphics: Silent Hill plays in KytyPS5 (it starts in AnyPS5 but
 is not playable yet); Destruction AllStars stops in AnyPS5. Expect most games not to work yet.
 

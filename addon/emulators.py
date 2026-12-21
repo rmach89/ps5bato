@@ -207,6 +207,15 @@ def read_shared(path):
     return {key.strip(): value.strip() for key, value in pairs}
 
 
+def read_game(path, system, rom):
+    """Only the settings made for this one game in batocera.conf."""
+    game = os.path.basename(rom.rstrip("/")).replace("=", "").replace("#", "")
+    prefix = f'{system}["{game}"].'
+    lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines() if Path(path).is_file() else []
+    pairs = (line[len(prefix):].split("=", 1) for line in lines if line.startswith(prefix) and "=" in line[len(prefix):])
+    return {key.strip(): value.strip() for key, value in pairs}
+
+
 def read_all(path, system, rom):
     """Everything in batocera.conf for a game: the system's values, then the game's own on top."""
     game = os.path.basename(rom.rstrip("/")).replace("=", "").replace("#", "")

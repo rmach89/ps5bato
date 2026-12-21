@@ -882,6 +882,16 @@ def installed(key):
     return (EMULATORS_DIR / key / emulators.EMULATORS[key].program).is_file()
 
 
+def wanted_emulator(options, rom):
+    """The emulator for this game: the one chosen for it in EmulationStation, else AnyPS5 once it is converted,
+    else the PS5 default (KytyPS5)."""
+    wanted = options.get("emulator", "")
+    chosen_for_game = emulators.read_game(BATOCERA_CONF, "ps5", options.get("rom", "")).get("emulator")
+    if not chosen_for_game and (rom / "app.elf").is_file():
+        return "anyps5"
+    return wanted
+
+
 def choose_emulator(wanted, rom):
     wanted = emulators.ALIASES.get(wanted, wanted)
     converted = (rom / "app.elf").is_file()
@@ -969,7 +979,8 @@ def launch_through_batocera(arguments):
     options = read_options(arguments)
     rom = Path(options.get("rom", "/nonexistent"))
     try:
-        chosen = choose_emulator(options.get("emulator", ""), game_of_file(rom.resolve())) if rom.exists() else None
+        game = game_of_file(rom.resolve()) if rom.exists() else None
+        chosen = choose_emulator(wanted_emulator(options, game), game) if game else None
     except AddonError:
         chosen = None
     if chosen is None:
@@ -1073,7 +1084,7 @@ def launch_game(arguments, batocera=False):
         return launch_failed("This PS5 game was not found.")
     rom = game_of_file(rom.resolve())
     try:
-        emulator = choose_emulator(options.get("emulator", ""), rom)
+        emulator = choose_emulator(wanted_emulator(options, rom), rom)
     except AddonError as error:
         return launch_failed(str(error))
     settings = emulators.read_settings(BATOCERA_CONF, "ps5", options["rom"], emulator)

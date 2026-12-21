@@ -33,7 +33,7 @@ EmulationStation restarts at the end. Run the same command again to update the a
 1. Press F1, then Applications > batocera.linux > AnyPS5 converter.
 2. Choose **Convert a game folder**, or **Add a game without converting** to use it with the emulators only.
    Pick the folder with `eboot.bin`. Games on the same drive are linked, so they take no extra space.
-3. Close the file manager. The game is under PlayStation 5, and starts in KytyPS5, the default emulator.
+3. Close the file manager. The game is under PlayStation 5. Converted games start in AnyPS5, others in KytyPS5.
 
 You can also right-click a game folder and choose **Convert PS5 game with AnyPS5**, in Batocera's file manager (F1) or
 in Dolphin, under *Batocera*, with the KDE Plasma desktop from BUA or SBUA.
@@ -50,9 +50,9 @@ is put beside it, and the files inside it are hidden in the game list.
 | `.zar` | KytyPS5, KytyPlus, SharpEmu |
 | `.exfat`, unencrypted `.pkg` | SharpEmu |
 
-**Choosing an emulator:** KytyPS5 is the default for every game. To use another one for a game, hold the button on
-it > Advanced game options > Emulator; for AnyPS5, convert the game first. To change the default for all PS5 games,
-use the PlayStation 5 system's advanced options. The same menu has each emulator's display, graphics and other
+**Choosing an emulator:** a converted game starts in AnyPS5, any other game in KytyPS5. To use another one for a
+game, hold the button on it > Advanced game options > Emulator; that choice is always kept. To change the default
+for games that are not converted, use the PlayStation 5 system's advanced options. The same menu has each emulator's display, graphics and other
 options, and Batocera's own power mode, CPU cores, thermal profile, Ryzen TDP and video mode. Those apply only while the
 game runs and are put back afterwards. Options your PC or Batocera version does not support are not shown.
 

@@ -342,6 +342,20 @@ def show_log():
     yad("--text-info", "--tail", "--wrap", "--width=1000", "--height=640", "--button=Close:0", text=text)
 
 
+WINDOW_STYLES = {"System default": "system", "Dark": "dark", "Light": "light"}
+
+
+def window_style():
+    current = anyps5.read_conf().get("WINDOW_THEME", "system").lower()
+    choices = "!".join(("^" if value == current else "") + label for label, value in WINDOW_STYLES.items())
+    code, answer = yad("--form", "--width=520", "--separator=", "--text=<b>Window style</b>\n\n"
+                       "How the AnyPS5 converter's windows look. System default follows Batocera.",
+                       "--field=Style:CB", choices, "--button=Cancel:1", "--button=Save:0")
+    if code == 0 and answer.strip() in WINDOW_STYLES:
+        anyps5.set_conf("WINDOW_THEME", WINDOW_STYLES[answer.strip()])
+        style_windows()
+
+
 ACTIONS = {
     "Convert a game folder": choose_and_convert,
     "Add a game without converting (for the emulators)": choose_and_add,
@@ -354,6 +368,7 @@ ACTIONS = {
     "Update AnyPS5 and the emulators": update,
     "Switch AnyPS5 between stable and nightly": change_channel,
     "Go back to the previous AnyPS5": go_back,
+    "Window style": window_style,
 }
 
 
@@ -463,17 +478,41 @@ def heading():
 
 
 def style_windows():
-    """Dark windows (WINDOW_THEME=light in anyps5.conf for light ones) and PlayStation-coloured progress bars.
+    """The windows' style from WINDOW_STYLE in anyps5.conf (Batocera's own by default), and PlayStation-coloured
+    progress bars.
     The style is read only by the windows started from here."""
     folder = os.path.join(tempfile.gettempdir(), "anyps5-windows")
     try:
+        own = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "gtk-3.0")
+        if os.path.realpath(os.path.dirname(own)) == os.path.realpath(folder):
+            own = os.path.join(os.path.expanduser("~/.config"), "gtk-3.0")
         os.makedirs(os.path.join(folder, "gtk-3.0"), exist_ok=True)
-        shutil.copyfile(anyps5.HOME / "windows.css", os.path.join(folder, "gtk-3.0", "gtk.css"))
+        # the user's own GTK settings stay in force, with the progress bars added
+        css = ""
+        for name in ("settings.ini", "gtk.css"):
+            source = os.path.join(own, name)
+            target = os.path.join(folder, "gtk-3.0", name)
+            if name == "settings.ini":
+                if os.path.isfile(source):
+                    shutil.copyfile(source, target)
+                elif os.path.lexists(target):
+                    os.unlink(target)
+            elif os.path.isfile(source):
+                with open(source, encoding="utf-8", errors="replace") as handle:
+                    css = handle.read() + "\n"
+        with open(anyps5.HOME / "windows.css", encoding="utf-8") as handle:
+            css += handle.read()
+        with open(os.path.join(folder, "gtk-3.0", "gtk.css"), "w", encoding="utf-8") as handle:
+            handle.write(css)
         os.environ["XDG_CONFIG_HOME"] = folder
     except OSError:
         pass
-    if anyps5.read_conf().get("WINDOW_THEME", "dark").lower() != "light":
-        os.environ["GTK_THEME"] = "Adwaita:dark"
+    style = anyps5.read_conf().get("WINDOW_THEME", "system").lower()
+    if style in WINDOW_STYLES.values() and style != "system":
+        os.environ["GTK_THEME"] = "Adwaita:dark" if style == "dark" else "Adwaita"
+    else:
+        # Batocera's own look
+        os.environ.pop("GTK_THEME", None)
 
 
 def main():

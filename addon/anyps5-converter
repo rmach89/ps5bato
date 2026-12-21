@@ -510,33 +510,41 @@ def updates():
 
 
 def tall_picture():
-    """The icon with the version under it, for the left side of the window. None if it cannot be drawn."""
+    """The icon with the version under it, for the left side of the window. None if it cannot be drawn.
+    It stays 380 pixels tall: taller, and the window gives it a scroll bar."""
     try:
         from PIL import Image, ImageDraw, ImageFont
         first, second = version_lines()
-        with Image.open(ICON) as icon:
-            picture = Image.new("RGBA", (icon.width, 420), (0, 0, 0, 0))
-            picture.paste(icon.convert("RGBA"), (0, 0))
-            top = icon.height
-        draw = ImageDraw.Draw(picture)
-        # this blue and orange can be read on light and dark windows
-        draw.text((4, top + 32), first, fill="#2f7de1", font=ImageFont.load_default(17))
-        draw.text((4, top + 56), second, font=ImageFont.load_default(17),
-                  fill="#d9731a" if second.startswith("Nightly") else "#2f7de1")
-        names = updates()
-        if names:
-            # PlayStation green, under the version
-            draw.text((4, top + 88), "Update available", fill="#2ec4a7", font=ImageFont.load_default(17))
-            line, lines = "", []
-            for name in names:
-                candidate = f"{line}, {name}" if line else name
-                if line and draw.textlength(candidate, font=ImageFont.load_default(14)) > picture.width - 8:
-                    lines.append(line + ",")
-                    candidate = name
-                line = candidate
+        big, small = ImageFont.load_default(17), ImageFont.load_default(14)
+        width = 256
+        measure = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+        lines, line = [], ""
+        for name in updates():
+            candidate = f"{line}, {name}" if line else name
+            if line and measure.textlength(candidate, font=small) > width - 8:
+                lines.append(line + ",")
+                candidate = name
+            line = candidate
+        if line:
             lines.append(line)
-            for number, text in enumerate(lines[:3]):
-                draw.text((4, top + 112 + number * 18), text, fill="#2ec4a7", font=ImageFont.load_default(14))
+        lines = lines[:3]
+        # room under the icon for the version, and the update note when there is one
+        text = 80 if not lines else 112 + 18 * len(lines)
+        size = min(256, 380 - text)
+        with Image.open(ICON) as icon:
+            icon = icon.convert("RGBA").resize((size, size), Image.LANCZOS) if size != icon.width else icon.convert("RGBA")
+        picture = Image.new("RGBA", (width, 380), (0, 0, 0, 0))
+        picture.paste(icon, ((width - size) // 2, 0))
+        draw = ImageDraw.Draw(picture)
+        top = size
+        # this blue and orange can be read on light and dark windows
+        draw.text((4, top + 32), first, fill="#2f7de1", font=big)
+        draw.text((4, top + 56), second, font=big, fill="#d9731a" if second.startswith("Nightly") else "#2f7de1")
+        if lines:
+            # PlayStation green
+            draw.text((4, top + 88), "Update available", fill="#2ec4a7", font=big)
+            for number, text_line in enumerate(lines):
+                draw.text((4, top + 112 + number * 18), text_line, fill="#2ec4a7", font=small)
         target = os.path.join(tempfile.gettempdir(), "anyps5-window-side.png")
         picture.save(target)
         return target

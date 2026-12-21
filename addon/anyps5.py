@@ -607,6 +607,10 @@ def tidy_games():
             if {item.tag for item in entry} == {"path", "hidden"} and "/" in key[2:] and not (ROMS / key).exists():
                 root.remove(entry)
             wanted.discard(key)
+            # a game with a combined picture shows it, also when it was made before that was the rule
+            made = (entry.findtext("mix") or "").strip()
+            if made.endswith("-mix.png") and (ROMS / made).is_file() and (entry.findtext("image") or "") != made:
+                show_picture(entry, "image", made)
         for key in sorted(wanted):
             entry = ET.SubElement(root, "game")
             ET.SubElement(entry, "path").text = key

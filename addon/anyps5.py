@@ -1513,7 +1513,8 @@ def log_relay():
 def hide_private(text):
     """Blanks logins and other personal details, as a sent log is public."""
     settings = scraper_settings()
-    for key in ("SS_DEVID", "SS_DEVPASSWORD", "SS_USER", "SS_PASSWORD", "IGDB_ID", "IGDB_SECRET", "TGDB_KEY"):
+    for key in ("SS_DEVID", "SS_DEVPASSWORD", "SS_USER", "SS_PASSWORD", "IGDB_ID", "IGDB_SECRET", "TGDB_KEY",
+                "SGDB_KEY", "RAWG_KEY", "GB_KEY", "MOBY_KEY"):
         value = settings.get(key)
         if value and len(value) >= 3:
             text = text.replace(value, "[hidden]")

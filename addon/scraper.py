@@ -22,10 +22,13 @@ import zipfile
 from pathlib import Path
 
 AGENT = "ps5bato (Batocera PS5 add-on)"
-SITES = {"screenscraper": "ScreenScraper", "launchbox": "LaunchBox", "igdb": "IGDB", "thegamesdb": "TheGamesDB"}
+SITES = {"screenscraper": "ScreenScraper", "launchbox": "LaunchBox", "igdb": "IGDB", "thegamesdb": "TheGamesDB",
+         "steamgriddb": "SteamGridDB", "rawg": "RAWG", "giantbomb": "Giant Bomb", "mobygames": "MobyGames"}
 # how each site names PlayStation 5
 SCREENSCRAPER_PS5, IGDB_PS5, THEGAMESDB_PS5, LAUNCHBOX_PS5 = 284, 167, 4980, "Sony Playstation 5"
-SECRETS = {"SS_DEVID", "SS_DEVPASSWORD", "SS_PASSWORD", "IGDB_SECRET", "TGDB_KEY"}
+SECRETS = {"SS_DEVID", "SS_DEVPASSWORD", "SS_PASSWORD", "IGDB_SECRET", "TGDB_KEY", "SGDB_KEY", "RAWG_KEY", "GB_KEY",
+           "MOBY_KEY"}
+RAWG_PS5 = 187
 DETAILS = ("desc", "rating", "releasedate", "developer", "publisher", "genre", "players")
 PICTURES = ("screenshot", "box", "boxback", "box3d", "logo", "fanart", "titleshot", "disc")
 # What EmulationStation can show, and the kinds of artwork each can take:
@@ -86,13 +89,19 @@ class Settings:
             file.writelines(f"{key}={value}\n" for key, value in sorted(self.saved.items()))
         os.replace(temporary, self.path)
 
+    def chosen(self):
+        """The sites ticked; a site added after the choice was saved counts as ticked."""
+        known = self.get("SITES_ALL", "screenscraper,launchbox,igdb,thegamesdb").split(",")
+        ticked = self.get("SITES", ",".join(SITES)).split(",")
+        return [name for name in SITES if name in ticked or name not in known]
+
     def order(self):
-        chosen = [name for name in self.get("SITES", ",".join(SITES)).split(",") if name in SITES]
-        return [name for name in chosen if self.ready(name)]
+        return [name for name in self.chosen() if self.ready(name)]
 
     def ready(self, site):
         needed = {"screenscraper": ("SS_DEVID", "SS_DEVPASSWORD"), "igdb": ("IGDB_ID", "IGDB_SECRET"),
-                  "thegamesdb": ("TGDB_KEY",), "launchbox": ()}[site]
+                  "thegamesdb": ("TGDB_KEY",), "launchbox": (), "steamgriddb": ("SGDB_KEY",),
+                  "rawg": ("RAWG_KEY",), "giantbomb": ("GB_KEY",), "mobygames": ("MOBY_KEY",)}[site]
         return all(self.get(key) for key in needed)
 
 
@@ -402,7 +411,143 @@ class TheGamesDB:
                 found["pictures"].append((kind, address))
 
 
-CLASSES = {"screenscraper": ScreenScraper, "launchbox": LaunchBox, "igdb": IGDB, "thegamesdb": TheGamesDB}
+class SteamGridDB:
+    """Covers, wide backgrounds and logos made by its community. It is not sorted by console, so the name has to
+    match exactly as the other sites' do."""
+    API = "https://www.steamgriddb.com/api/v2/"
+
+    def __init__(self, settings, report, folder):
+        self.headers = {"Authorization": f"Bearer {settings.get('SGDB_KEY')}"}
+
+    def ask(self, path):
+        answer = fetch_json(self.API + path, headers=self.headers)
+        time.sleep(0.3)
+        return [item for item in (answer.get("data") or []) if isinstance(item, dict)] if isinstance(answer, dict) \
+            else []
+
+    def find(self, title):
+        games = self.ask("search/autocomplete/" + urllib.parse.quote(words_to_search(title), safe=""))
+        game = best(title, [([g.get("name", "")], g) for g in games if g.get("id")])
+        if game is None:
+            return None
+        number, pictures = game["id"], []
+        for kind, path in (("box", f"grids/game/{number}?dimensions=600x900,342x482,660x930"),
+                           ("fanart", f"heroes/game/{number}"), ("logo", f"logos/game/{number}")):
+            with contextlib.suppress(SiteError):
+                pictures += [(kind, item["url"]) for item in self.ask(path)[:PER_KIND] if item.get("url")]
+        return {"pictures": pictures}
+
+
+class RAWG:
+    """Details, backgrounds and screenshots. Its terms ask for a link to rawg.io where its data is used."""
+    API = "https://api.rawg.io/api/"
+
+    def __init__(self, settings, report, folder):
+        self.key = settings.get("RAWG_KEY")
+
+    def ask(self, path, **values):
+        answer = fetch_json(self.API + path + "?" + query(key=self.key, **values))
+        time.sleep(0.3)
+        return answer if isinstance(answer, dict) else {}
+
+    def find(self, title):
+        games = self.ask("games", search=words_to_search(title), platforms=RAWG_PS5, page_size=20).get("results") or []
+        game = best(title, [([g.get("name", "")], g) for g in games if isinstance(g, dict) and g.get("id")])
+        if game is None:
+            return None
+        more = self.ask(f"games/{game['id']}")
+        shots = self.ask(f"games/{game['id']}/screenshots").get("results") or []
+
+        def names(items):
+            return ", ".join(i["name"] for i in items or [] if isinstance(i, dict) and i.get("name"))
+
+        pictures = [("fanart", url) for url in (game.get("background_image"), more.get("background_image_additional"))
+                    if url]
+        pictures += [("screenshot", s["image"]) for s in shots[:PER_KIND] if isinstance(s, dict) and s.get("image")]
+        return {"desc": more.get("description_raw") or "", "rating": share(game.get("rating"), 5),
+                "releasedate": date(game.get("released")), "developer": names(more.get("developers")),
+                "publisher": names(more.get("publishers")), "genre": names(game.get("genres")),
+                "pictures": pictures}
+
+
+class GiantBomb:
+    API = "https://www.giantbomb.com/api/"
+
+    def __init__(self, settings, report, folder):
+        self.key = settings.get("GB_KEY")
+
+    def ask(self, path, **values):
+        answer = fetch_json(self.API + path + "?" + query(api_key=self.key, format="json", **values))
+        time.sleep(1)  # Giant Bomb asks for no more than about one request a second
+        if isinstance(answer, dict) and answer.get("status_code") == 100:
+            raise SiteError("the login was refused")
+        return answer if isinstance(answer, dict) else {}
+
+    def find(self, title):
+        found = self.ask("search/", query=words_to_search(title), resources="game", limit=20,
+                         field_list="guid,name,aliases,platforms").get("results") or []
+        on_ps5 = [g for g in found if isinstance(g, dict) and g.get("guid") and any(
+            (p.get("abbreviation") == "PS5" or p.get("name") == "PlayStation 5") for p in g.get("platforms") or [])]
+        game = best(title, [([g.get("name", ""), *(g.get("aliases") or "").splitlines()], g) for g in on_ps5])
+        if game is None:
+            return None
+        more = self.ask(f"game/{game['guid']}/", field_list="deck,developers,publishers,genres,image,images,"
+                        "original_release_date").get("results") or {}
+
+        def names(items):
+            return ", ".join(i["name"] for i in items or [] if isinstance(i, dict) and i.get("name"))
+
+        pictures = [("box", (more.get("image") or {}).get("original_url"))]
+        pictures += [("screenshot", i.get("original")) for i in (more.get("images") or [])[:PER_KIND]
+                     if isinstance(i, dict)]
+        return {"desc": more.get("deck") or "", "releasedate": date(more.get("original_release_date")),
+                "developer": names(more.get("developers")), "publisher": names(more.get("publishers")),
+                "genre": names(more.get("genres")), "pictures": [(k, url) for k, url in pictures if url]}
+
+
+class MobyGames:
+    """Covers (front and back) and screenshots. Its key is paid; it allows one request a second."""
+    API = "https://api.mobygames.com/v1/"
+
+    def __init__(self, settings, report, folder):
+        self.key, self.ps5 = settings.get("MOBY_KEY"), None
+
+    def ask(self, path, **values):
+        answer = fetch_json(self.API + path + "?" + query(api_key=self.key, **values))
+        time.sleep(1.1)
+        return answer if isinstance(answer, dict) else {}
+
+    def find(self, title):
+        if self.ps5 is None:
+            # its number for PlayStation 5, from its own list
+            self.ps5 = next((p["platform_id"] for p in self.ask("platforms").get("platforms") or []
+                             if p.get("platform_name") == "PlayStation 5"), 0)
+            if not self.ps5:
+                raise SiteError("it does not list PlayStation 5")
+        games = self.ask("games", title=words_to_search(title), platform=self.ps5, format="normal").get("games") or []
+        game = best(title, [([g.get("title", ""), *(a.get("title", "") for a in g.get("alternate_titles") or [])], g)
+                            for g in games if isinstance(g, dict) and g.get("game_id")])
+        if game is None:
+            return None
+        number, pictures = game["game_id"], []
+        with contextlib.suppress(SiteError):
+            for group in self.ask(f"games/{number}/platforms/{self.ps5}/covers").get("cover_groups") or []:
+                for cover in group.get("covers") or []:
+                    kind = {"Front Cover": "box", "Back Cover": "boxback", "Media": "disc"}.get(cover.get("scan_of"))
+                    if kind and cover.get("image"):
+                        pictures.append((kind, cover["image"]))
+        with contextlib.suppress(SiteError):
+            pictures += [("screenshot", s["image"]) for s in (self.ask(
+                f"games/{number}/platforms/{self.ps5}/screenshots").get("screenshots") or [])[:PER_KIND]
+                if s.get("image")]
+        genres = ", ".join(g["genre_name"] for g in game.get("genres") or [] if g.get("genre_name"))
+        description = re.sub(r"<[^>]+>", "", html.unescape(game.get("description") or ""))
+        return {"desc": description.strip(), "rating": share(game.get("moby_score"), 10), "genre": genres,
+                "pictures": pictures}
+
+
+CLASSES = {"screenscraper": ScreenScraper, "launchbox": LaunchBox, "igdb": IGDB, "thegamesdb": TheGamesDB,
+           "steamgriddb": SteamGridDB, "rawg": RAWG, "giantbomb": GiantBomb, "mobygames": MobyGames}
 
 
 # ----------------------------------------------------------------- downloads

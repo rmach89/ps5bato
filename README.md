@@ -144,7 +144,7 @@ converting, starting games, artwork or the menus.
 
 ## Game artwork and details
 
-Batocera's own scraper does not know PlayStation 5, so the AnyPS5 converter has one. **Get artwork and details for my
+Batocera's own scraper does not know PlayStation 5, so the AnyPS5 converter has one, with eight sites. **Get artwork and details for my
 games** fetches screenshots, box art, logos, backgrounds, descriptions, ratings and dates. Every site is asked for PS5
 games only, and what one does not have is filled in from the next. A game without a clear match is left alone; choose
 it by itself to search for another name. The game's own pictures (its backgrounds and icon, in its `sce_sys` folder)
@@ -173,9 +173,16 @@ back. Templates use Skraper's mix format; add your own as a folder with a `templ
 | LaunchBox | Nothing. Downloads its database (about 110 MB) at most every two weeks |
 | IGDB | A free client ID and secret from https://dev.twitch.tv/console/apps |
 | TheGamesDB | An API key from TheGamesDB |
+| SteamGridDB | A free API key: sign in at https://www.steamgriddb.com with Steam, then Preferences > API |
+| RAWG | A free API key from https://rawg.io/apidocs (20,000 requests a month) |
+| Giant Bomb | A free API key from https://www.giantbomb.com/api/ |
+| MobyGames | A paid API key, from your profile at https://www.mobygames.com |
 
 Logins are kept in `/userdata/system/add-ons/ps5/scraper.conf`, which only root can read, and are sent only to the site
 they belong to. Your ScreenScraper and IGDB logins from EmulationStation are used when they are there.
+
+SteamGridDB is not sorted by console, so it is matched by the game's name alone; its covers, wide backgrounds and
+logos are made by its community. Details and pictures from RAWG come from [rawg.io](https://rawg.io).
 
 ## Where things are
 

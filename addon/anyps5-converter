@@ -8,6 +8,7 @@ import glob
 import html
 import os
 import random
+import shlex
 import shutil
 import subprocess
 import sys
@@ -131,7 +132,8 @@ def window_place(pid):
 def yad_staying(arguments, place=None):
     """Like yad(), but shown at place (x, y, width, height) when given. Returns (code, output, place), where place
     is where the window was when it closed, so the next window can open in the same spot."""
-    arguments = [f"--image={logo()}", *arguments]
+    if not any(argument.startswith("--image=") for argument in arguments):
+        arguments = [f"--image={logo()}", *arguments]
     base = list(BASE)
     if place:
         base.remove("--center")
@@ -449,14 +451,14 @@ def scrape():
         "--text=Finished. Close the file manager to see the new artwork.", text="\n".join(lines))
 
 
-def preview(file, number, folder):
+def preview(file, number, folder, size=(220, 124)):
     """A small copy of a picture for the artwork list."""
     target = os.path.join(folder, f"{number}.png")
     try:
         from PIL import Image
         with Image.open(file or ICON) as picture:
             picture = picture.convert("RGBA")
-            picture.thumbnail((220, 124) if file else (64, 64))
+            picture.thumbnail(size if file else (64, 64))
             picture.save(target)
         return target
     except (ImportError, OSError, ValueError):
@@ -487,6 +489,75 @@ def choose_artwork(title, choices):
     return {int(line) for line in chosen.splitlines() if line.strip().isdigit()}
 
 
+def mix_banner(sample, folder):
+    """The top of the style window: the AnyPS5 logo on the left and the style's example on the right."""
+    target = os.path.join(folder, "banner.png")
+    try:
+        from PIL import Image
+        banner = Image.new("RGBA", (860, 250), (0, 0, 0, 0))
+        with Image.open(logo()) as mark:
+            banner.alpha_composite(mark.convert("RGBA"), (0, 0))
+        if sample:
+            with Image.open(sample) as picture:
+                picture = picture.convert("RGBA")
+                picture.thumbnail((375, 250), Image.LANCZOS)
+                banner.alpha_composite(picture, (banner.width - picture.width, 0))
+        banner.save(target)
+        return target
+    except (ImportError, OSError, ValueError):
+        return logo()
+
+
+def mix_style():
+    """Chooses the combined picture template. The chosen one's example is in the top right; picking another
+    opens the window again in the same place with that one's example."""
+    settings = anyps5.scraper_settings()
+    templates = anyps5.mix_templates()
+    names = [*templates, "None"]
+    shown = anyps5.default_mix(settings)
+    shown = next((name for name in names if name.lower() == shown.lower()), "None")
+    folder = tempfile.mkdtemp(prefix="anyps5-mixes-")
+    picked = os.path.join(folder, "picked")
+    script = os.path.join(folder, "picked.sh")
+    with open(script, "w", encoding="utf-8") as file:
+        # yad gives the clicked row's columns; the last one is the style's name
+        file.write(f'folder={shlex.quote(folder)}\n'
+                   'for last; do :; done\n'
+                   # a new window selects its first row by itself: that is not a click
+                   f'if [ ! -e "$folder/seen-$YAD_PID" ]; then touch "$folder/seen-$YAD_PID"; '
+                   f'[ "$last" = {shlex.quote(names[0])} ] && exit 0; fi\n'
+                   '[ "$last" = "$(cat "$folder/shown")" ] && exit 0\n'
+                   'printf %s "$last" > "$folder/picked"\n'
+                   'kill -USR1 "${YAD_PID:-$PPID}"\n')
+    place = None
+    try:
+        while True:
+            sample = anyps5.mix.sample(templates[shown]) if shown in templates else None
+            rows = [value for name in names for value in ("✓" if name == shown else "", name)]
+            # a click on another style writes it down and closes the window, which then opens again with it
+            with open(os.path.join(folder, "shown"), "w", encoding="utf-8") as file:
+                file.write(shown)
+            action = f"sh {shlex.quote(script)}"
+            with contextlib.suppress(OSError):
+                os.unlink(picked)
+            code, chosen, place = yad_staying(
+                [f"--image={mix_banner(sample, folder)}", "--list", "--width=900", "--height=620",
+                 "--separator=", "--column=", "--column=Style", "--print-column=2", "--no-headers",
+                 f"--select-action={action}", "--text=", "--button=Cancel:1", "--button=Save:0", *rows], place)
+            if os.path.isfile(picked):
+                with open(picked, encoding="utf-8") as file:
+                    wanted = file.read().strip()
+                if wanted in names:
+                    shown = wanted
+                    continue
+            break
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    # every click shows the clicked style, so the one shown is the one chosen
+    if code == 0:
+        settings.save({"MIX": "none" if shown == "None" else shown})
+
+
 def scraper_accounts():
     settings = anyps5.scraper_settings()
     keys = [("SS_DEVID", "ScreenScraper developer ID"), ("SS_DEVPASSWORD", "ScreenScraper developer password"),
@@ -505,10 +576,6 @@ def scraper_accounts():
     fields.append("--field=Box in the game list:CB")
     values.append("!".join(("^" if value == settings.get("BOX", "front") else "") + label
                            for label, value in boxes.items()))
-    mixes = [*anyps5.mix_templates(), "None"]
-    current_mix = anyps5.default_mix(settings)
-    fields.append("--field=Combined picture:CB")
-    values.append("!".join(("^" if name.lower() == current_mix.lower() else "") + name for name in mixes))
     for key, title in keys:
         secret = key in anyps5.scraper.SECRETS
         fields.append(f"--field={title}{' (saved, leave empty to keep)' if secret and settings.get(key) else ''}"
@@ -522,14 +589,13 @@ def scraper_accounts():
         return
     lines = answer.split("\t")
     count = len(anyps5.scraper.SITES)
-    if len(lines) < count + 3 + len(keys):
+    if len(lines) < count + 2 + len(keys):
         show("Nothing was saved", "The form could not be read.", "dialog-warning")
         return
     changes = {"SITES": ",".join(name for name, on in zip(anyps5.scraper.SITES, lines) if on == "TRUE") or "none",
                "VIDEOS": "yes" if lines[count] == "TRUE" else "no",
-               "BOX": boxes.get(lines[count + 1], "front"),
-               "MIX": "none" if lines[count + 2] == "None" else lines[count + 2]}
-    for (key, _), value in zip(keys, lines[count + 3:]):
+               "BOX": boxes.get(lines[count + 1], "front")}
+    for (key, _), value in zip(keys, lines[count + 2:]):
         if value.strip() or key not in anyps5.scraper.SECRETS:
             changes[key] = value
     settings.save(changes)
@@ -614,6 +680,7 @@ ACTIONS = {
     "Convert games again": reconvert,
     "Get artwork and details for my games": scrape,
     "Artwork sites and logins": scraper_accounts,
+    "Combined picture style": mix_style,
     "Show the last game log": show_log,
     "Check this computer": check,
     "Add PS5 artwork to my themes": artwork,

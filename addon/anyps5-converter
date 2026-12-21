@@ -7,6 +7,7 @@ import glob
 import html
 import os
 import random
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,7 +18,10 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import anyps5  # noqa: E402
 
 ICON = str(anyps5.HOME / "anyps5.png")
-BASE = ["yad", "--title=AnyPS5 converter", f"--window-icon={ICON}", "--center", "--borders=14"]
+# Started under this name, so Batocera's window manager matches the windows to anyps5-converter.desktop and shows
+# the AnyPS5 icon in the title bar and taskbar (it ignores --window-icon on Wayland)
+YAD = shutil.which("yad") or "yad"
+BASE = ["anyps5-converter", "--title=AnyPS5 converter", f"--window-icon={ICON}", "--center", "--borders=14"]
 
 
 def logo():
@@ -37,7 +41,8 @@ def yad(*arguments, text=None):
     """A yad window, with the AnyPS5 logo unless it has its own picture."""
     if not any(argument.startswith("--image=") for argument in arguments):
         arguments = (f"--image={logo()}", *arguments)
-    result = subprocess.run([*BASE, *arguments], input=text, text=True, stdout=subprocess.PIPE, check=False)
+    result = subprocess.run([*BASE, *arguments], executable=YAD, input=text, text=True, stdout=subprocess.PIPE,
+                            check=False)
     return result.returncode, result.stdout.strip("\n")
 
 
@@ -59,7 +64,7 @@ class Window(anyps5.Report):
     def __init__(self, heading):
         self.process = subprocess.Popen(
             [*BASE, f"--image={logo()}", "--progress", "--width=620", "--auto-close", "--button=Cancel:1",
-             f"--text=<b>{html.escape(heading)}</b>"], stdin=subprocess.PIPE, text=True)
+             f"--text=<b>{html.escape(heading)}</b>"], executable=YAD, stdin=subprocess.PIPE, text=True)
         self.last = -1
         self.text = ""
 
@@ -429,7 +434,7 @@ def side_by_side_menu(rows):
                                  env=environment, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         window = subprocess.Popen([*BASE, "--paned", f"--key={key}", "--orient=hor", "--splitter=290", "--width=920",
                                    "--height=500", "--button=Close:1", "--button=Open:0"],
-                                  env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                  executable=YAD, env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         # the window waits for both halves to end, so they are collected as soon as they do
         while window.poll() is None:
             left.poll()

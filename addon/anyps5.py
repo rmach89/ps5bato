@@ -954,10 +954,11 @@ def open_emulator(key):
     emulator = emulators.EMULATORS[key]
     if not installed(key):
         icon = HOME / f"{key}.png"
-        subprocess.run(["yad", "--title", emulator.name, f"--window-icon={icon}", f"--image={icon}", "--center",
+        # named after the emulator's F1 entry, so the title bar shows its icon
+        subprocess.run([key, "--title", emulator.name, f"--window-icon={icon}", f"--image={icon}", "--center",
                         "--borders=14", "--button=OK:0", "--text",
                         f"{emulator.name} is not installed. Install the add-on again while online."],
-                       check=False)
+                       executable=shutil.which("yad") or "yad", check=False)
         return 1
     with in_use():
         link_emulator_saves(key)

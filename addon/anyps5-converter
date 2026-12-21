@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 from __future__ import annotations
 
+import contextlib
 import glob
 import html
 import os
@@ -245,9 +246,15 @@ def update():
         return [line for line in lines if line.startswith(names)]
 
     result = working("Updating", run)
-    if result is not None:
-        show("Finished", "\n".join(result))
-    # look again, so the note goes away once everything is up to date
+    if result is None:
+        return
+    show("Finished", "\n".join(result))
+    # start again as the version just installed, which looks for updates afresh
+    with contextlib.suppress(OSError):
+        (anyps5.HOME / ".update-check.json").unlink(missing_ok=True)
+    new = anyps5.HOME / "anyps5-converter"
+    if new.is_file():
+        os.execv(sys.executable, [sys.executable, str(new)])
     check_for_updates()
 
 

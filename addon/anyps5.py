@@ -1504,9 +1504,15 @@ def latest_versions():
     """The newest add-on commit, AnyPS5 and emulator versions. Asked at most every 6 hours, as GitHub limits
     how often a computer may ask."""
     record = HOME / ".update-check.json"
+    # anything installed since the last check makes it out of date, so a finished update is seen at once
+    changed = 0.0
+    for path in (HOME / ".commit", RUNTIME / "VERSION", *EMULATORS_DIR.glob("*/.anyps5-addon.json")):
+        with contextlib.suppress(OSError):
+            changed = max(changed, path.stat().st_mtime)
     try:
         cached = json.loads(record.read_text())
-        if cached.get("channel") == channel() and time.time() - cached.get("checked", 0) < UPDATE_CHECK_AGE:
+        if (cached.get("channel") == channel() and time.time() - cached.get("checked", 0) < UPDATE_CHECK_AGE
+                and cached.get("checked", 0) > changed):
             return cached["latest"]
     except (OSError, ValueError, KeyError, AttributeError):
         pass

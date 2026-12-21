@@ -79,7 +79,7 @@ Dumps without PlayGo files (`sce_sys/playgo-chunk.dat` or `playgo-scenario.json`
 installed. Set `APS5_PLAYGO_UNLISTED_CHUNKS` in `anyps5.conf` to change that; other `ANYPS5_`, `APS5_` and `SDL_`
 settings there are passed to every game too.
 
-The AnyPS5 converter's progress bars take the colours of the PlayStation buttons. **Window style** in the converter
+The AnyPS5 converter's progress bars take the colours of the PlayStation buttons. **Settings > Window style** in the converter
 makes its windows dark or light; the default follows Batocera.
 
 ## Updates
@@ -94,7 +94,7 @@ nightly* in the AnyPS5 converter changes to builds of the newest source, which t
 (see its Actions tab and Releases), once a day when AnyPS5 changed. They have the latest fixes but are untested. KytyPS5, KytyPlus and SharpEmu
 always use their official releases.
 
-A release that needs a newer Batocera is skipped. **Go back to the previous AnyPS5** undoes
+A release that needs a newer Batocera is skipped. **Settings > Go back to the previous AnyPS5** undoes
 an AnyPS5 update. Turn updates off with `AUTO_UPDATE=no` in `/userdata/system/add-ons/ps5/anyps5.conf`.
 
 ## Themes
@@ -134,17 +134,17 @@ where it comes from, so you can take the box front from one site and the box bac
 place EmulationStation can show: picture, box front, box back, 3D box, logo, fan art, title screen and video. The
 artwork a game already has is listed first and stays unless you tick something else for its place. With several
 games you can also let it pick automatically. (EmulationStation has no place for a spine.)
-**Box in the game list** under **Artwork sites and logins** sets which box EmulationStation shows by default: the
+**Box in the game list** under **Settings > Artwork sites and logins** sets which box EmulationStation shows by default: the
 box front (the default) or the 3D box.
 
 **Combined picture** puts the game's artwork into one picture with a PS5 in front, from a template: Playstation 5,
-Playstation 5 Pro or Playstation 5 Slim. Choose the default under **Combined picture style**, which shows each one's example (or None), and change
+Playstation 5 Pro or Playstation 5 Slim. Choose the default under **Settings > Combined picture style**, which shows each one's example (or None), and change
 it for a game in its artwork window, where each template shows an example. It is saved as the game's `mix` picture and becomes the picture EmulationStation shows for the game; choosing
 None for a game puts its own picture back.
 The background is the fan art (or a screenshot), with the box, the logo and the disc in front. Templates use
 Skraper's mix format; add your own as a folder with a `template.xml` in `/userdata/system/add-ons/ps5/mix`.
 
-| Site | What it needs, under **Artwork sites and logins** |
+| Site | What it needs, under **Settings > Artwork sites and logins** |
 |---|---|
 | ScreenScraper | A developer ID and password, requested on the ScreenScraper forum, and your own account |
 | LaunchBox | Nothing. Downloads its database (about 110 MB) at most every two weeks |

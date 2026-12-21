@@ -732,19 +732,36 @@ def window_style():
         style_windows()
 
 
+SETTINGS = {
+    "Artwork sites and logins": scraper_accounts,
+    "Combined picture style": mix_style,
+    "Window style": window_style,
+    "Switch AnyPS5 between stable and nightly": change_channel,
+    "Go back to the previous AnyPS5": go_back,
+}
+
+
+def settings():
+    """The setup choices, in one window, so the main menu stays short."""
+    place = None
+    while True:
+        code, choice, place = yad_staying(
+            ["--list", "--no-headers", "--width=640", "--height=420", "--separator=", "--column=Setting",
+             "--text=<b>Settings</b>", "--button=Back:1", "--button=Open:0", *SETTINGS], place)
+        if code != 0 or choice not in SETTINGS:
+            return
+        SETTINGS[choice]()
+
+
 ACTIONS = {
     "Convert a game folder": choose_and_convert,
     "Convert games again": reconvert,
     "Get artwork and details for my games": scrape,
-    "Artwork sites and logins": scraper_accounts,
-    "Combined picture style": mix_style,
     "Show the last game log": show_log,
     "Check this computer": check,
     "Add PS5 artwork to my themes": artwork,
     "Update everything": update,
-    "Switch AnyPS5 between stable and nightly": change_channel,
-    "Go back to the previous AnyPS5": go_back,
-    "Window style": window_style,
+    "Settings": settings,
 }
 
 
@@ -857,6 +874,19 @@ def side_by_side_menu(rows):
         menu_controller = controller({"cross": lambda: window.send_signal(signal.SIGUSR1),
                                       "square": lambda: window.send_signal(signal.SIGUSR2)})
         menu_controller.__enter__()
+
+        def into_the_list():
+            # the window opens with nothing chosen; one Tab puts the arrow keys and the controller in the list
+            for _ in range(40):
+                time.sleep(0.1)
+                if window.poll() is not None:
+                    return
+                with contextlib.suppress(OSError, AttributeError, ValueError):
+                    if window_place(window.pid):
+                        time.sleep(0.3)
+                        pad.tab()
+                        return
+        threading.Thread(target=into_the_list, daemon=True).start()
         # the window waits for both halves to end, so they are collected as soon as they do
         while window.poll() is None:
             left.poll()

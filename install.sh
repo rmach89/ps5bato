@@ -104,7 +104,7 @@ install() {
         here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
     fi
     if [ -z "$here" ] || [ ! -f "$here/addon/anyps5.py" ]; then
-        echo "Downloading the add-on..."
+        echo "Downloading PS5 on Batocera..."
         here=$(mktemp -d /tmp/anyps5-install.XXXXXX)
         # the newest commit, so the converter can tell later when there is a newer one
         commit=$(curl -fsSL --max-time 20 -H "Accept: application/vnd.github.sha" \
@@ -174,7 +174,7 @@ install() {
         fi
         return
     fi
-    echo "Installation complete. Put your PS5 games in /userdata/roms/ps5."
+    echo "PS5 on Batocera is installed. Put your PS5 games in /userdata/roms/ps5."
     echo "F1 > Applications > batocera.linux has the AnyPS5 converter, KytyPS5, KytyPlus and SharpEmu."
     echo "If a game exits right away, check its log in /userdata/system/logs."
     reload_es
@@ -213,7 +213,7 @@ uninstall() {
     local old service
     # remove as much as possible, even if one step fails
     set +e
-    echo "Removing AnyPS5..."
+    echo "Removing PS5 on Batocera..."
     remove_folder "$ADDON"
     # an install from before the add-on moved to add-ons/ps5
     for old in $OLD_ADDONS; do
@@ -234,7 +234,7 @@ uninstall() {
         /userdata/system/logs/anyps5-update.log /userdata/system/logs/kytyps5.log \
         /userdata/system/logs/kytyplus.log /userdata/system/logs/sharpemu.log
 
-    echo "AnyPS5 has been removed. Games in /userdata/roms/ps5 and saves in /userdata/saves/ps5 were kept."
+    echo "PS5 on Batocera has been removed. Games in /userdata/roms/ps5 and saves in /userdata/saves/ps5 were kept."
     reload_es
 }
 

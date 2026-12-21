@@ -17,8 +17,14 @@ import threading
 import time
 
 SYMBOLS: dict[str, str] = {}
+WAITING: list[str] = []  # keys to type when the loop next runs, such as "tab"
 NAME = "AnyPS5 converter controller"
 FIRST_REPEAT, REPEAT = 0.4, 0.12
+
+
+def tab():
+    """Types Tab once, for a window that opens with nothing in it chosen."""
+    WAITING.append("tab")
 
 
 def start():
@@ -67,6 +73,9 @@ def run():
     hats, sticks = {}, {}
 
     while True:
+        while WAITING:
+            if WAITING.pop(0) == "tab":
+                press(e.KEY_TAB)
         if time.monotonic() - scanned > 3:
             scanned = time.monotonic()
             for path in evdev.list_devices():

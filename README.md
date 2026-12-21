@@ -77,6 +77,9 @@ Dumps without PlayGo files (`sce_sys/playgo-chunk.dat` or `playgo-scenario.json`
 installed. Set `APS5_PLAYGO_UNLISTED_CHUNKS` in `anyps5.conf` to change that; other `ANYPS5_`, `APS5_` and `SDL_`
 settings there are passed to every game too.
 
+The AnyPS5 converter's windows are dark, with progress bars in the colours of the PlayStation buttons.
+`WINDOW_THEME=light` in `anyps5.conf` makes them light.
+
 ## Updates
 
 At each boot the service looks for new official releases of all four, checks them, and converts your games again

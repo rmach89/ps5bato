@@ -462,10 +462,25 @@ def heading():
             f"<span foreground='{colour}'>{version}</span>")
 
 
+def style_windows():
+    """Dark windows (WINDOW_THEME=light in anyps5.conf for light ones) and PlayStation-coloured progress bars.
+    The style is read only by the windows started from here."""
+    folder = os.path.join(tempfile.gettempdir(), "anyps5-windows")
+    try:
+        os.makedirs(os.path.join(folder, "gtk-3.0"), exist_ok=True)
+        shutil.copyfile(anyps5.HOME / "windows.css", os.path.join(folder, "gtk-3.0", "gtk.css"))
+        os.environ["XDG_CONFIG_HOME"] = folder
+    except OSError:
+        pass
+    if anyps5.read_conf().get("WINDOW_THEME", "dark").lower() != "light":
+        os.environ["GTK_THEME"] = "Adwaita:dark"
+
+
 def main():
     if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
         display = subprocess.run(["getLocalXDisplay"], stdout=subprocess.PIPE, text=True, check=False).stdout.strip()
         os.environ["DISPLAY"] = display or ":0"
+    style_windows()
     if len(sys.argv) > 1:
         convert(sys.argv[1])
         return

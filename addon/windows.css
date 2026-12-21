@@ -1,0 +1,15 @@
+/* The AnyPS5 converter's windows: progress bars in the colours of the PlayStation buttons */
+@keyframes playstation-buttons {
+    0%   { background-color: #2ec4a7; border-color: #2ec4a7; }  /* triangle */
+    25%  { background-color: #e5343f; border-color: #e5343f; }  /* circle */
+    50%  { background-color: #4f86d9; border-color: #4f86d9; }  /* cross */
+    75%  { background-color: #d77fbf; border-color: #d77fbf; }  /* square */
+    100% { background-color: #2ec4a7; border-color: #2ec4a7; }
+}
+progressbar progress {
+    background-image: none;
+    animation: playstation-buttons 8s linear infinite;
+}
+progressbar trough, progressbar progress {
+    min-height: 10px;
+}

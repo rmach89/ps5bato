@@ -1,5 +1,5 @@
 {
-  "name": "AnyPS5",
+  "name": "PS5 on Batocera",
   "description": "Experimental PS5 emulators (AnyPS5, KytyPS5, KytyPlus, SharpEmu) - adds a PlayStation 5 system to EmulationStation.",
   "categories": [
     "Emulators"

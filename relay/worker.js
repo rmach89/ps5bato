@@ -2,9 +2,15 @@
 // PS5 on Batocera log relay: turns a log sent from the AnyPS5 converter into an issue on the repository.
 // The GitHub key stays here, as a Worker secret, and never in the app.
 //
+// It also hands out the artwork in the private artwork repository, so the converter can use it without a login:
+//   GET /artwork/list         every file in it, as JSON (with an ETag, so an unchanged list costs nothing)
+//   GET /artwork/file/<path>  one picture
+//
 // Settings (Workers > this worker > Settings > Variables and Secrets):
-//   GITHUB_TOKEN  secret: a fine-grained token with Issues "Read and write" on the repository only
-//   REPOSITORY    text: owner/name, for example rmach89/ps5bato
+//   GITHUB_TOKEN        secret: a fine-grained token with Issues "Read and write" on the repository, and
+//                       Contents "Read-only" on the artwork repository
+//   REPOSITORY          text: owner/name, for example rmach89/ps5bato
+//   ARTWORK_REPOSITORY  text, optional: the artwork repository, rmach89/ps5bato-artwork when not set
 //   LIMITS        optional KV namespace binding: limits each computer to 5 logs a day
 
 const MAX_BODY = 60000; // GitHub allows 65536 characters in an issue
@@ -23,8 +29,73 @@ function block(text) {
   return "~~~~text\n" + String(text ?? "").replace(/^~{3,}/gm, "~~") + "\n~~~~";
 }
 
+const PICTURE = /^[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+\.(png|jpe?g|webp)$/i;
+const TYPES = {png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp"};
+
+function github(env, path, accept = "application/vnd.github+json") {
+  return fetch(`https://api.github.com/repos/${env.ARTWORK_REPOSITORY || "rmach89/ps5bato-artwork"}/${path}`, {
+    headers: {"Authorization": `Bearer ${env.GITHUB_TOKEN}`, "Accept": accept,
+              "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "ps5bato-log-relay"},
+  });
+}
+
+async function artwork(request, env, url, context) {
+  if (!env.GITHUB_TOKEN) {
+    return answer({error: "The relay is not set up yet."}, 503);
+  }
+  const cache = caches.default;
+  const kept = await cache.match(request.url);
+  if (url.pathname === "/artwork/list") {
+    let list = kept;
+    if (!list) {
+      const reply = await github(env, "git/trees/main?recursive=1");
+      if (reply.status === 404 || reply.status === 409) {
+        list = answer({files: [], version: "empty"});  // no artwork yet
+      } else if (!reply.ok) {
+        return answer({error: `GitHub did not give the artwork list (error ${reply.status}).`}, 502);
+      } else {
+        const tree = await reply.json();
+        const files = (tree.tree || []).filter(item => item.type === "blob" && PICTURE.test(item.path))
+          .map(item => item.path);
+        list = answer({files, version: tree.sha || ""});
+      }
+      list = new Response(list.body, list);
+      list.headers.set("Cache-Control", "public, max-age=600");
+      context.waitUntil(cache.put(request.url, list.clone()));
+    }
+    const data = await list.clone().json();
+    const tag = `"${data.version}"`;
+    if (request.headers.get("If-None-Match") === tag) {
+      return new Response(null, {status: 304, headers: {"ETag": tag}});
+    }
+    const reply = new Response(list.body, list);
+    reply.headers.set("ETag", tag);
+    return reply;
+  }
+  const path = decodeURIComponent(url.pathname.slice("/artwork/file/".length));
+  if (!PICTURE.test(path)) {
+    return answer({error: "Not a picture in the artwork repository."}, 404);
+  }
+  if (kept) {
+    return kept;
+  }
+  const reply = await github(env, "contents/" + path.split("/").map(encodeURIComponent).join("/"),
+                             "application/vnd.github.raw");
+  if (!reply.ok) {
+    return answer({error: "That picture is not there."}, reply.status === 404 ? 404 : 502);
+  }
+  const picture = new Response(reply.body, {headers: {
+    "Content-Type": TYPES[path.split(".").pop().toLowerCase()], "Cache-Control": "public, max-age=86400"}});
+  context.waitUntil(cache.put(request.url, picture.clone()));
+  return picture;
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, context) {
+    const url = new URL(request.url);
+    if (request.method === "GET" && (url.pathname === "/artwork/list" || url.pathname.startsWith("/artwork/file/"))) {
+      return artwork(request, env, url, context);
+    }
     if (request.method !== "POST") {
       return new Response("PS5 on Batocera log relay. The AnyPS5 converter sends logs here.\n");
     }

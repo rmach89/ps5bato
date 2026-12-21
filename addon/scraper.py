@@ -22,7 +22,7 @@ import zipfile
 from pathlib import Path
 
 AGENT = "ps5bato (Batocera PS5 add-on)"
-SITES = {"screenscraper": "ScreenScraper", "launchbox": "LaunchBox", "igdb": "IGDB", "thegamesdb": "TheGamesDB",
+SITES = {"ps5bato": "PS5 on Batocera", "screenscraper": "ScreenScraper", "launchbox": "LaunchBox", "igdb": "IGDB", "thegamesdb": "TheGamesDB",
          "steamgriddb": "SteamGridDB", "rawg": "RAWG", "giantbomb": "Giant Bomb", "mobygames": "MobyGames"}
 # how each site names PlayStation 5
 SCREENSCRAPER_PS5, IGDB_PS5, THEGAMESDB_PS5, LAUNCHBOX_PS5 = 284, 167, 4980, "Sony Playstation 5"
@@ -92,6 +92,8 @@ class Settings:
     def chosen(self):
         """The sites ticked; a site added after the choice was saved counts as ticked."""
         known = self.get("SITES_ALL", "screenscraper,launchbox,igdb,thegamesdb").split(",")
+        # PS5 on Batocera's own artwork was added after SITES_ALL was first saved
+        known = [name for name in known if name != "ps5bato"] if "ps5bato" not in self.get("SITES", "") else known
         ticked = self.get("SITES", ",".join(SITES)).split(",")
         return [name for name in SITES if name in ticked or name not in known]
 
@@ -99,7 +101,7 @@ class Settings:
         return [name for name in self.chosen() if self.ready(name)]
 
     def ready(self, site):
-        needed = {"screenscraper": ("SS_DEVID", "SS_DEVPASSWORD"), "igdb": ("IGDB_ID", "IGDB_SECRET"),
+        needed = {"ps5bato": (), "screenscraper": ("SS_DEVID", "SS_DEVPASSWORD"), "igdb": ("IGDB_ID", "IGDB_SECRET"),
                   "thegamesdb": ("TGDB_KEY",), "launchbox": (), "steamgriddb": ("SGDB_KEY",),
                   "rawg": ("RAWG_KEY",), "giantbomb": ("GB_KEY",), "mobygames": ("MOBY_KEY",)}[site]
         return all(self.get(key) for key in needed)
@@ -546,7 +548,59 @@ class MobyGames:
                 "pictures": pictures}
 
 
-CLASSES = {"screenscraper": ScreenScraper, "launchbox": LaunchBox, "igdb": IGDB, "thegamesdb": TheGamesDB,
+RELAY = ""  # set by the add-on: the relay that hands out the private artwork repository
+
+
+class PS5Bato:
+    """The add-on's own artwork, from its private repository through the relay: a folder per game ID, with files
+    named after the kind of picture (box.png, fanart.jpg, screenshot-2.jpg). Matched by the game's ID only."""
+    KINDS = {"box", "boxback", "box3d", "logo", "fanart", "screenshot", "titleshot", "disc"}
+
+    def __init__(self, settings, report, folder):
+        self.record, self.files = Path(folder) / "ps5bato-artwork.json", None
+
+    def load(self):
+        """The list of pictures, asked once a run; an unchanged list is not sent again."""
+        if not RELAY.startswith("https://"):
+            raise SiteError("it is not set up yet")
+        try:
+            saved = json.loads(self.record.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            saved = {}
+        headers = {"User-Agent": AGENT}
+        if saved.get("etag"):
+            headers["If-None-Match"] = saved["etag"]
+        request = urllib.request.Request(RELAY.rstrip("/") + "/artwork/list", headers=headers)
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                saved = {"etag": response.headers.get("ETag", ""), "files": json.load(response).get("files", [])}
+                with contextlib.suppress(OSError):
+                    self.record.write_text(json.dumps(saved), encoding="utf-8")
+        except urllib.error.HTTPError as error:
+            if error.code != 304 and "files" not in saved:
+                raise SiteError("it could not be reached") from None
+        except (OSError, ValueError, AttributeError):
+            if "files" not in saved:
+                raise SiteError("it could not be reached") from None
+        self.files = [path for path in saved.get("files", []) if isinstance(path, str)]
+
+    def find(self, title, title_id=""):
+        if not title_id:
+            return None
+        if self.files is None:
+            self.load()
+        pictures = []
+        for path in sorted(self.files):
+            folder, _, name = path.partition("/")
+            stem, dot, extension = name.rpartition(".")
+            kind = stem.split("-")[0].lower()
+            if folder.upper() == title_id.upper() and "/" not in name and dot and kind in self.KINDS \
+                    and extension.lower() in ("png", "jpg", "jpeg", "webp"):
+                pictures.append((kind, RELAY.rstrip("/") + "/artwork/file/" + urllib.parse.quote(path, safe="/")))
+        return {"pictures": pictures} if pictures else None
+
+
+CLASSES = {"ps5bato": PS5Bato, "screenscraper": ScreenScraper, "launchbox": LaunchBox, "igdb": IGDB, "thegamesdb": TheGamesDB,
            "steamgriddb": SteamGridDB, "rawg": RAWG, "giantbomb": GiantBomb, "mobygames": MobyGames}
 
 
@@ -601,7 +655,7 @@ class Scraper:
         self.slots = slots(settings.get("BOX", "front"))
         self.report, self.problems = report, {}
 
-    def look_up(self, title):
+    def look_up(self, title, title_id=""):
         """Everything the sites know: {field: [values in site order], "pictures": [{site, kind, url}]},
         and the sites that knew the game."""
         found, sources = {"pictures": []}, []
@@ -611,7 +665,7 @@ class Scraper:
             self.report.check()
             self.report.message(f"{title}: asking {SITES[name]}")
             try:
-                result = site.find(title)
+                result = site.find(title, title_id) if name == "ps5bato" else site.find(title)
             except SiteError as error:
                 if str(error) != "not found":
                     self.problems[name] = str(error)

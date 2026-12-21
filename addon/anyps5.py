@@ -773,6 +773,17 @@ def current_artwork(path):
     return found
 
 
+def game_id(path):
+    """The game's ID (PPSA01234), from its own details or else from its name."""
+    for folder in (path / "app0", path):
+        if (folder / "sce_sys/param.json").is_file():
+            found = read_metadata(folder, "")[1]
+            if found:
+                return found
+    match = re.search(r"\b([A-Z]{4}\d{5})\b", path.name)
+    return match.group(1) if match else ""
+
+
 def own_artwork(path):
     """[(kind, file)]: the pictures in the game's own folder. pic0 and pic1 are its backgrounds, icon0 its icon."""
     folder = next((f for f in (path / "app0" / "sce_sys", path / "sce_sys") if f.is_dir()), None)
@@ -792,6 +803,7 @@ def scrape(games, report=None, title=None, choose=None):
     Returns (lines to show, {site: problem})."""
     report = report or Report()
     settings = scraper_settings()
+    scraper.RELAY = log_relay()  # the add-on's own artwork comes through the same relay as the logs
     finder = scraper.Scraper(settings, report, HOME)
     templates, default = mix_templates(), default_mix(settings)
     # the default template first, so it is the one ticked
@@ -802,7 +814,7 @@ def scrape(games, report=None, title=None, choose=None):
     for number, path in enumerate(games):
         report.percent(100 * number / len(games))
         name = title or game_title(path)
-        found, sources = finder.look_up(name)
+        found, sources = finder.look_up(name, game_id(path))
         # the game's own pictures come after the sites', and are there even when no site knows the game
         own = own_artwork(path) if path.is_dir() else []
         found["pictures"] += [{"site": "From the game", "kind": kind, "url": file.as_uri()} for kind, file in own]

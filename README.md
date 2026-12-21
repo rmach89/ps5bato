@@ -32,7 +32,8 @@ Over SSH or in a terminal on Batocera:
     curl -L https://github.com/rmach89/ps5bato/raw/refs/heads/main/install.sh | bash
 
 This downloads about 350 MB from the projects' official releases and checks each file against its checksum.
-EmulationStation restarts at the end. Run the same command again to update the add-on itself.
+EmulationStation restarts at the end. Run the same command again to update the add-on itself, or use **Update AnyPS5 and the emulators** in the AnyPS5
+converter, which updates the add-on too.
 
 ## Play
 
@@ -83,7 +84,8 @@ makes its windows dark or light; the default follows Batocera.
 ## Updates
 
 At each boot the service looks for new official releases of all four, checks them, and converts your games again
-when AnyPS5 changed. **Update AnyPS5 and the emulators** in the AnyPS5 converter does the same straight away.
+when AnyPS5 changed. **Update AnyPS5 and the emulators** in the AnyPS5 converter does the same straight away, and updates PS5 on
+Batocera itself.
 
 **Stable or nightly AnyPS5:** the default is the project's official releases. *Switch AnyPS5 between stable and
 nightly* in the AnyPS5 converter changes to builds of the newest source, which this repository makes every night

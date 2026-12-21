@@ -1,6 +1,6 @@
 # PS5 on Batocera
 
-A personal, unofficial add-on that puts PlayStation 5 in EmulationStation. It installs:
+A unofficial add-on that puts PlayStation 5 in EmulationStation. It installs:
 
 | | What it does | Project |
 |---|---|---|

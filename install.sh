@@ -20,7 +20,8 @@ ADDON=/userdata/system/add-ons/ps5
 OLD_ADDONS="/userdata/system/add-ons/anyps5 /userdata/system/anyps5"
 SERVICES=/userdata/system/services
 ES_CONFIG=/userdata/system/configs/emulationstation
-SOURCE=https://github.com/rmach89/ps5bato/archive/refs/heads/main.tar.gz
+REPOSITORY=rmach89/ps5bato
+SOURCE=https://github.com/$REPOSITORY/archive/refs/heads/main.tar.gz
 
 # EmulationStation reloads its systems and game lists without restarting, so the F1 menu keeps working.
 # Only when it does not answer is it restarted.
@@ -86,7 +87,7 @@ link_es_file() {
 }
 
 install() {
-    local here="" from_app="${1:-}" es_before es_after
+    local here="" from_app="${1:-}" es_before es_after commit=""
 
     if [ "$(uname -m)" != x86_64 ]; then
         fail "This add-on only has x86_64 builds. This machine is $(uname -m)."
@@ -102,7 +103,17 @@ install() {
     if [ -z "$here" ] || [ ! -f "$here/addon/anyps5.py" ]; then
         echo "Downloading the add-on..."
         here=$(mktemp -d /tmp/anyps5-install.XXXXXX)
+        # the newest commit, so the converter can tell later when there is a newer one
+        commit=$(curl -fsSL --max-time 20 -H "Accept: application/vnd.github.sha" \
+            "https://api.github.com/repos/$REPOSITORY/commits/main" 2>/dev/null || true)
+        if [[ "$commit" =~ ^[0-9a-f]{40}$ ]]; then
+            SOURCE="https://github.com/$REPOSITORY/archive/$commit.tar.gz"
+        else
+            commit=""
+        fi
         curl -fsSL "$SOURCE" | tar xz -C "$here" --strip-components=1 || fail "Failed to download the add-on."
+    elif command -v git >/dev/null && git -C "$here" rev-parse HEAD >/dev/null 2>&1; then
+        commit=$(git -C "$here" rev-parse HEAD)
     fi
 
     move_old_install
@@ -111,6 +122,9 @@ install() {
     # The ROM folder may be a link to another drive, which can be unplugged
     [ -L /userdata/roms/ps5 ] || mkdir -p /userdata/roms/ps5
     copy_files "$here"
+    if [ -n "$commit" ]; then
+        echo "$commit" >"$ADDON/.commit"
+    fi
 
     echo "Checking this computer:"
     python3 "$ADDON/anyps5.py" check || echo "Continuing, but games will not run until the problems above are solved."

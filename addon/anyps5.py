@@ -1468,6 +1468,73 @@ def is_newer(version, current):
     return new.group(1) > old.group(1) if new else version_key(version) > version_key(current)
 
 
+UPDATE_CHECK_AGE = 6 * 3600
+
+
+def quick_get(url, accept="application/vnd.github+json"):
+    """A short GitHub request for the update check, which must not hold up the window."""
+    request = urllib.request.Request(url, headers={"User-Agent": "anyps5-batocera", "Accept": accept})
+    with urllib.request.urlopen(request, timeout=5) as response:
+        return response.read().decode("utf-8", "replace")
+
+
+def latest_versions():
+    """The newest add-on commit, AnyPS5 and emulator versions. Asked at most every 6 hours, as GitHub limits
+    how often a computer may ask."""
+    record = HOME / ".update-check.json"
+    try:
+        cached = json.loads(record.read_text())
+        if cached.get("channel") == channel() and time.time() - cached.get("checked", 0) < UPDATE_CHECK_AGE:
+            return cached["latest"]
+    except (OSError, ValueError, KeyError, AttributeError):
+        pass
+    latest = {}
+    with contextlib.suppress(OSError, ValueError, AddonError):
+        commit = quick_get(f"https://api.github.com/repos/{NIGHTLY_REPO}/commits/main",
+                           "application/vnd.github.sha").strip()
+        if re.fullmatch(r"[0-9a-f]{40}", commit):
+            latest["addon"] = commit
+    with contextlib.suppress(OSError, ValueError, AddonError):
+        if channel() == "stable":
+            latest["anyps5"] = json.loads(quick_get(LATEST_API.format(REPO)))["tag_name"]
+        else:
+            tags = [release.get("tag_name") or "" for release in json.loads(
+                quick_get(f"https://api.github.com/repos/{NIGHTLY_REPO}/releases?per_page=30"))
+                if not release.get("draft")]
+            builds = [NIGHTLY.fullmatch(tag) for tag in tags]
+            latest["anyps5"] = max((b for b in builds if b), key=lambda b: b.group(1)).group(0)
+    for key, emulator in emulators.EMULATORS.items():
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+            latest[key] = json.loads(quick_get(LATEST_API.format(emulator.repo)))["tag_name"]
+    if latest:
+        with contextlib.suppress(OSError):
+            record.write_text(json.dumps({"checked": time.time(), "channel": channel(), "latest": latest}))
+    return latest
+
+
+def available_updates():
+    """Names of what has a newer version than the one installed."""
+    latest, names = latest_versions(), []
+    try:
+        installed_commit = (HOME / ".commit").read_text().strip()
+    except OSError:
+        installed_commit = ""
+    if installed_commit and latest.get("addon") and latest["addon"] != installed_commit:
+        names.append("PS5 on Batocera")
+    current = runtime_version()
+    with contextlib.suppress(AttributeError, TypeError, ValueError):
+        if current and latest.get("anyps5") and is_newer(latest["anyps5"], current):
+            names.append("AnyPS5")
+    for key, emulator in emulators.EMULATORS.items():
+        try:
+            have = json.loads((EMULATORS_DIR / key / ".anyps5-addon.json").read_text()).get("version")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if have and latest.get(key) and latest[key] != have:
+            names.append(emulator.name)
+    return names
+
+
 def latest_release(repo=REPO):
     data = ask_github(LATEST_API.format(repo), repo)
     version = data.get("tag_name", "")

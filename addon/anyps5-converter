@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 sys.dont_write_bytecode = True
@@ -246,6 +247,8 @@ def update():
     result = working("Updating", run)
     if result is not None:
         show("Finished", "\n".join(result))
+    # look again, so the note goes away once everything is up to date
+    check_for_updates()
 
 
 def change_channel():
@@ -436,13 +439,35 @@ def side_picture():
         return None
 
 
+UPDATES = {}
+
+
+def check_for_updates():
+    """Looks for updates while the window opens."""
+    def look():
+        try:
+            UPDATES["names"] = anyps5.available_updates()
+        except Exception:  # noqa: BLE001 - the window opens without the note
+            UPDATES["names"] = []
+    UPDATES["thread"] = threading.Thread(target=look, daemon=True)
+    UPDATES["thread"].start()
+
+
+def updates():
+    """What can be updated; waits a few seconds at most for the check."""
+    thread = UPDATES.get("thread")
+    if thread is not None:
+        thread.join(timeout=6)
+    return UPDATES.get("names", [])
+
+
 def tall_picture():
     """The icon with the version under it, for the left side of the window. None if it cannot be drawn."""
     try:
         from PIL import Image, ImageDraw, ImageFont
         first, second = version_lines()
         with Image.open(ICON) as icon:
-            picture = Image.new("RGBA", (icon.width, 380), (0, 0, 0, 0))
+            picture = Image.new("RGBA", (icon.width, 420), (0, 0, 0, 0))
             picture.paste(icon.convert("RGBA"), (0, 0))
             top = icon.height
         draw = ImageDraw.Draw(picture)
@@ -450,6 +475,20 @@ def tall_picture():
         draw.text((4, top + 32), first, fill="#2f7de1", font=ImageFont.load_default(17))
         draw.text((4, top + 56), second, font=ImageFont.load_default(17),
                   fill="#d9731a" if second.startswith("Nightly") else "#2f7de1")
+        names = updates()
+        if names:
+            # PlayStation green, under the version
+            draw.text((4, top + 88), "Update available", fill="#2ec4a7", font=ImageFont.load_default(17))
+            line, lines = "", []
+            for name in names:
+                candidate = f"{line}, {name}" if line else name
+                if line and draw.textlength(candidate, font=ImageFont.load_default(14)) > picture.width - 8:
+                    lines.append(line + ",")
+                    candidate = name
+                line = candidate
+            lines.append(line)
+            for number, text in enumerate(lines[:3]):
+                draw.text((4, top + 112 + number * 18), text, fill="#2ec4a7", font=ImageFont.load_default(14))
         target = os.path.join(tempfile.gettempdir(), "anyps5-window-side.png")
         picture.save(target)
         return target
@@ -511,9 +550,12 @@ def heading():
     first, second = version_lines()
     colour = "#d9731a" if second.startswith("Nightly") else "#2f7de1"
     version = " · ".join(html.escape(line) for line in (first, second) if line)
+    names = updates()
+    note = (f"\n<span foreground='#2ec4a7'>Update available: {html.escape(', '.join(names))}</span>"
+            if names else "")
     return ("<span size='large'><b>AnyPS5 converter</b></span>\n"
             "Convert decrypted PS5 games so they run on this PC.\n\n"
-            f"<span foreground='{colour}'>{version}</span>")
+            f"<span foreground='{colour}'>{version}</span>{note}")
 
 
 def style_windows():
@@ -568,6 +610,7 @@ def main():
     if len(sys.argv) > 1:
         convert(sys.argv[1])
         return
+    check_for_updates()
     try:
         # game folders that were copied in since the last boot
         if anyps5.tidy_games():

@@ -241,13 +241,16 @@ def read_metadata(game, fallback):
     return " ".join(title.split()) or fallback, re.sub(r"[^A-Za-z0-9_-]", "", title_id)
 
 
-def safe_name(title, title_id):
+CONVERTED_SUFFIX = ".anyps5.ps5"
+
+
+def safe_name(title, title_id, suffix=".ps5"):
     name = re.sub(r'[\x00-\x1f\x7f/\\:*?"<>|]', " ", title)
     name = " ".join(name.split()).strip(". ")
     while len(name.encode()) > 150:
         name = name[:-1]
     name = name.strip(". ") or "PS5 game"
-    return f"{name} [{title_id}].ps5" if title_id else f"{name}.ps5"
+    return f"{name} [{title_id}]{suffix}" if title_id else f"{name}{suffix}"
 
 
 # ----------------------------------------------------------------- conversion
@@ -433,7 +436,8 @@ def convert_game(folder, report=None, relink=True):
         raise AddonError("Choose the game's own folder, not a folder that contains /userdata/roms/ps5.")
     existing = game.parent if game.name == "app0" and game.parent.suffix.lower() == ".ps5" else None
     title, title_id = read_metadata(game, existing.stem if existing else game.name)
-    final = existing or ROMS / safe_name(title, title_id)
+    # converted games get their own entry, next to the game folder as it is
+    final = existing or ROMS / safe_name(title, title_id, CONVERTED_SUFFIX if relink else ".ps5")
     if final.resolve() == game and not is_our_link(final):
         raise AddonError(f"The converted game would replace this folder. Rename {game.name} first, then convert it.")
     if ROMS.is_symlink() and not ROMS.exists():
@@ -491,7 +495,7 @@ def convert_game(folder, report=None, relink=True):
     finally:
         shutil.rmtree(work, ignore_errors=True)
     try:
-        add_to_gamelist(final, title)
+        add_to_gamelist(final, f"{title} (AnyPS5)" if relink else title)
     except (OSError, ET.ParseError) as error:
         warnings.append(f"The game list was left as it was ({error}), so the title may show as a folder name")
     report.percent(100)
@@ -552,7 +556,8 @@ def tidy_games():
     """Shows every game folder as one game with its name and icon. Nothing is moved or renamed.
 
     A folder gets a "<title> [<id>].ps5" link beside it, and the files inside it are hidden in the game list.
-    Returns whether the game list changed."""
+    Converted games from before the .anyps5.ps5 names are renamed first. Returns whether the game list changed."""
+    renamed = rename_converted() if ROMS.is_dir() else False
     with gamelist_lock():
         if not ROMS.is_dir():
             return False
@@ -571,7 +576,8 @@ def tidy_games():
                 link = links.get(game.resolve())
                 if link is None:
                     link = ROMS / safe_name(title, title_id)
-                    if link.is_symlink():
+                    if os.path.lexists(link):
+                        # taken, by another game's link or by a folder
                         link = ROMS / f"{game.name}.ps5"
                     if not link.exists() and not link.is_symlink():
                         try:
@@ -600,7 +606,7 @@ def tidy_games():
             ET.SubElement(entry, "hidden").text = "true"
         if len(root) or before:
             write_gamelist(root)
-        return linked_now or (path.read_bytes() if path.is_file() else b"") != before
+        return renamed or linked_now or (path.read_bytes() if path.is_file() else b"") != before
 
 
 def untidy_games():
@@ -1249,6 +1255,47 @@ def link():
     subprocess.Popen([sys.executable, str(HOME / "anyps5.py"), "maintain"], start_new_session=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return 0
+
+
+def rename_converted():
+    """Gives games converted before the .anyps5.ps5 names their new name. Their artwork, saves and options go with
+    them; an emulator chosen for the old name stays with it, so the converted game starts in AnyPS5.
+    Returns whether anything was renamed."""
+    renamed = {}
+    for game in converted_games():
+        if game.name.lower().endswith(CONVERTED_SUFFIX) or not (game / "anyps5-addon.json").is_file():
+            continue
+        target = game.with_name(game.name[:-len(".ps5")] + CONVERTED_SUFFIX)
+        if os.path.lexists(target):
+            continue
+        with contextlib.suppress(OSError):
+            game.rename(target)
+            renamed[game.name] = target.name
+    if not renamed:
+        return False
+    with gamelist_lock():
+        path = ROMS / "gamelist.xml"
+        if path.is_file() and path.stat().st_size:
+            root = ET.parse(path).getroot()
+            for entry in root.findall("game"):
+                for item in entry:
+                    for old, new in renamed.items():
+                        if item.text and (item.text == f"./{old}" or item.text.startswith(f"./{old}/")):
+                            item.text = f"./{new}" + item.text[len(f"./{old}"):]
+                if entry.findtext("path") in {f"./{new}" for new in renamed.values()}:
+                    name = entry.find("name")
+                    if name is not None and name.text and not name.text.endswith("(AnyPS5)"):
+                        name.text += " (AnyPS5)"
+            write_gamelist(root)
+    if BATOCERA_CONF.is_file():
+        lines = BATOCERA_CONF.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+        for index, line in enumerate(lines):
+            for old, new in renamed.items():
+                prefix = f'ps5["{old}"].'
+                if line.startswith(prefix) and not line.startswith((prefix + "emulator=", prefix + "core=")):
+                    lines[index] = f'ps5["{new}"].' + line[len(prefix):]
+        BATOCERA_CONF.write_text("".join(lines), encoding="utf-8")
+    return True
 
 
 def maintain():

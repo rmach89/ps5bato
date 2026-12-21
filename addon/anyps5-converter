@@ -21,7 +21,7 @@ ICON = str(anyps5.HOME / "anyps5.png")
 # Started under this name, so Batocera's window manager matches the windows to anyps5-converter.desktop and shows
 # the AnyPS5 icon in the title bar and taskbar (it ignores --window-icon on Wayland)
 YAD = shutil.which("yad") or "yad"
-BASE = ["anyps5-converter", "--title=AnyPS5 converter", f"--window-icon={ICON}", "--center", "--borders=14"]
+BASE = ["anyps5-converter", "--class=anyps5-converter", "--name=anyps5-converter", "--title=AnyPS5 converter", f"--window-icon={ICON}", "--center", "--borders=14"]
 
 
 def logo():
@@ -305,9 +305,10 @@ def scraper_accounts():
         fields.append(f"--field={title}{' (saved, leave empty to keep)' if secret and settings.get(key) else ''}"
                       + (":H" if secret else ""))
         values.append("" if secret else settings.get(key))
-    code, answer = yad("--form", "--width=820", "--separator=\t", *fields, "--button=Cancel:1", "--button=Save:0",
-                       "--text=LaunchBox needs no login. The others use your own free logins, which stay on this "
-                       "computer.\nSites are asked from top to bottom.", *values)
+    # short lines, so the window fits on the screen
+    code, answer = yad("--form", "--width=720", "--separator=\t", *fields, "--button=Cancel:1", "--button=Save:0",
+                       "--text=LaunchBox needs no login. The others use your own free logins,\n"
+                       "which stay on this computer. Sites are asked from top to bottom.", *values)
     if code != 0:
         return
     lines = answer.split("\t")
@@ -519,6 +520,12 @@ def main():
     if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
         display = subprocess.run(["getLocalXDisplay"], stdout=subprocess.PIPE, text=True, check=False).stdout.strip()
         os.environ["DISPLAY"] = display or ":0"
+    # every window through Xwayland: Batocera's window manager shows a window's own icon only there, so the
+    # pop-ups get the AnyPS5 icon like the main window instead of a plain "W"
+    environment = x11_environment()
+    if environment is not None:
+        os.environ.update(environment)
+        os.environ.pop("WAYLAND_DISPLAY", None)
     style_windows()
     if len(sys.argv) > 1:
         convert(sys.argv[1])

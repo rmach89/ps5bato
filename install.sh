@@ -22,6 +22,17 @@ SERVICES=/userdata/system/services
 ES_CONFIG=/userdata/system/configs/emulationstation
 SOURCE=https://github.com/rmach89/ps5bato/archive/refs/heads/main.tar.gz
 
+# EmulationStation reloads its systems and game lists without restarting, so the F1 menu keeps working.
+# Only when it does not answer is it restarted.
+reload_es() {
+    if curl -fs --noproxy '*' --max-time 5 http://127.0.0.1:1234/reloadgames >/dev/null 2>&1; then
+        echo "EmulationStation is reloading the game lists."
+    elif pidof emulationstation >/dev/null 2>&1; then
+        echo "Restarting EmulationStation..."
+        killall -9 emulationstation || true
+    fi
+}
+
 fail() {
     echo "$1" >&2
     exit 1
@@ -142,15 +153,14 @@ install() {
         es_after=$( (cat "$ADDON"/es_*_ps5.cfg 2>/dev/null || true) | md5sum)
         echo "PS5 on Batocera is up to date."
         if [ "$es_before" != "$es_after" ]; then
-            echo "Restart EmulationStation (or Batocera) to see the new PS5 options there."
+            reload_es
         fi
         return
     fi
     echo "Installation complete. Put your PS5 games in /userdata/roms/ps5."
     echo "F1 > Applications > batocera.linux has the AnyPS5 converter, KytyPS5, KytyPlus and SharpEmu."
     echo "If a game exits right away, check its log in /userdata/system/logs."
-    echo "Restarting EmulationStation to load the PS5 system..."
-    killall -9 emulationstation || true
+    reload_es
 }
 
 # Removes our PS5 file from EmulationStation and puts another add-on's back
@@ -208,7 +218,7 @@ uninstall() {
         /userdata/system/logs/kytyplus.log /userdata/system/logs/sharpemu.log
 
     echo "AnyPS5 has been removed. Games in /userdata/roms/ps5 and saves in /userdata/saves/ps5 were kept."
-    killall -9 emulationstation || true
+    reload_es
 }
 
 main() {

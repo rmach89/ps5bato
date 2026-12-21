@@ -32,7 +32,7 @@ Over SSH or in a terminal on Batocera:
     curl -L https://github.com/rmach89/ps5bato/raw/refs/heads/main/install.sh | bash
 
 This downloads about 350 MB from the projects' official releases and checks each file against its checksum.
-EmulationStation restarts at the end. Run the same command again to update the add-on itself, or use **Update AnyPS5 and the emulators** in the AnyPS5
+EmulationStation reloads its game lists at the end, without restarting, so the F1 menu keeps working. Run the same command again to update the add-on itself, or use **Update AnyPS5 and the emulators** in the AnyPS5
 converter, which updates the add-on too.
 
 ## Play

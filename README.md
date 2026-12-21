@@ -129,7 +129,8 @@ other pictures.
 The converter's windows work with a controller. Each button shows its PlayStation symbol: **Cross** goes ahead
 (Open, OK, Save, Send), **Circle** cancels, **Square** closes, and **Triangle** does the window's other thing
 (Check all, Send to the developer). The D-pad or the left stick moves, L1 and R1 go to the previous or next part of
-a window, and Options ticks or unticks a box. The keyboard and mouse work as before.
+a window, and Options ticks or unticks a box. The main menu's list is ready for the D-pad as soon as it opens, and
+**Check all** opens its list again in the same place. The keyboard and mouse work as before.
 
 ## Sending a log
 
@@ -144,16 +145,18 @@ converting, starting games, artwork or the menus.
 
 ## Game artwork and details
 
-Batocera's own scraper does not know PlayStation 5, so the AnyPS5 converter has one, with eight sites. **Get artwork and details for my
-games** fetches screenshots, box art, logos, backgrounds, descriptions, ratings and dates. Every site is asked for PS5
-games only, and what one does not have is filled in from the next. A game without a clear match is left alone; choose
+Batocera's own scraper does not know PlayStation 5, so the AnyPS5 converter has one. **Get artwork and details for my
+games** fetches screenshots, box art, logos, backgrounds, discs, descriptions, ratings and dates from eight sites:
+ScreenScraper, LaunchBox, IGDB, TheGamesDB, SteamGridDB, RAWG, Giant Bomb and MobyGames. Each is asked for PS5 games
+only (SteamGridDB, which is not sorted by console, by the exact name), and what one does not have is filled in from
+the next. A game without a clear match is left alone; choose
 it by itself to search for another name. The game's own pictures (its backgrounds and icon, in its `sce_sys` folder)
 are offered too, as *From the game*, so a game no site knows yet still gets artwork. Disc pictures are saved as the
 game's cartridge.
 
 You can pick the artwork yourself: for each game, a window shows every picture the sites have, with a preview and
 where it comes from, so you can take the box front from one site and the box back from another. You choose for each
-place EmulationStation can show: picture, box front, box back, 3D box, logo, fan art, title screen and video. The
+place EmulationStation can show: picture, box front, box back, 3D box, logo, fan art, title screen, disc and video. The
 artwork a game already has is listed first and stays unless you tick something else for its place. With several
 games you can also let it pick automatically. (EmulationStation has no place for a spine.)
 **Box in the game list**, under **Settings > Artwork sites and logins**, sets which box EmulationStation shows by

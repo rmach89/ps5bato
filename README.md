@@ -121,7 +121,8 @@ box front (the default) or the 3D box.
 
 **Combined picture** puts the game's artwork into one picture with a PS5 in front, from a template: Playstation 5,
 Playstation 5 Pro or Playstation 5 Slim. Choose the default under **Artwork sites and logins** (or None), and change
-it for a game in its artwork window, where each template shows an example. It is saved as the game's `mix` picture.
+it for a game in its artwork window, where each template shows an example. It is saved as the game's `mix` picture and becomes the picture EmulationStation shows for the game; choosing
+None for a game puts its own picture back.
 The background is the fan art (or a screenshot), with the box, the logo and the disc in front. Templates use
 Skraper's mix format; add your own as a folder with a `template.xml` in `/userdata/system/add-ons/ps5/mix`.
 

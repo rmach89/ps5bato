@@ -22,6 +22,7 @@ import contextlib
 import ctypes
 import errno
 import fcntl
+import glob
 import hashlib
 import json
 import os
@@ -715,19 +716,33 @@ def default_mix(settings=None):
     return wanted if wanted in templates else next(iter(templates))
 
 
+def own_picture(stem):
+    """The game's own picture (a screenshot) saved by the scraper, or None."""
+    return next((p for p in sorted((ROMS / "images").glob(f"{glob.escape(stem)}-image.*"))), None)
+
+
+def show_picture(entry, field, value):
+    item = entry.find(field)
+    if item is None:
+        item = ET.SubElement(entry, field)
+    item.text = value
+
+
 def make_mix(entry, name):
     """Draws the combined picture for a game list entry from its artwork. Returns the gamelist path, or ''."""
     folder = mix_templates().get(name)
     if folder is None:
         return ""
+    stem = Path(entry.findtext("path") or "game").stem
     pictures = {}
     for kind, field in (("fanart", "fanart"), ("screenshot", "image"), ("box", "thumbnail"),
                         ("logo", "marquee"), ("disc", "cartridge")):
         value = (entry.findtext(field) or "").strip()
         file = (ROMS / value).resolve() if value.startswith("./") else Path(value)
-        if value and file.is_file():
+        if field == "image" and file.name.endswith("-mix.png"):
+            file = own_picture(stem) or file  # the picture is the mix itself: use the screenshot behind it
+        if value and file.is_file() and not file.name.endswith("-mix.png"):
             pictures[kind] = file
-    stem = Path(entry.findtext("path") or "game").stem
     target = ROMS / "images" / f"{stem}-mix.png"
     try:
         made = mix.render(folder, pictures, target)
@@ -794,13 +809,18 @@ def scrape(games, report=None, title=None, choose=None):
             if template and template != "none":
                 made = make_mix(entry, template)
                 if made:
-                    item = entry.find("mix")
-                    if item is None:
-                        item = ET.SubElement(entry, "mix")
-                    item.text = made
+                    show_picture(entry, "mix", made)
+                    # the combined picture is what EmulationStation shows for the game
+                    show_picture(entry, "image", made)
                     media["mix"] = made
             elif template == "none" and choose and entry.find("mix") is not None:
                 entry.remove(entry.find("mix"))
+                if (entry.findtext("image") or "").endswith("-mix.png"):
+                    picture = own_picture(path.stem)
+                    if picture is not None:
+                        show_picture(entry, "image", f"./images/{picture.name}")
+                    else:
+                        entry.remove(entry.find("image"))
             write_gamelist(root)
         lines.append(f"{name}: {', '.join(sources)}" + (f" ({len(media)} pictures saved)" if media
                                                        else " (details only, no new pictures)"))

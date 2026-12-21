@@ -551,7 +551,44 @@ def show_log():
     with open(path, "rb") as file:
         file.seek(max(0, path.stat().st_size - 200_000))
         text = file.read().decode(errors="replace")
-    yad("--text-info", "--tail", "--wrap", "--width=1000", "--height=640", "--button=Close:0", text=text)
+    code, _ = yad("--text-info", "--tail", "--wrap", "--width=1000", "--height=640",
+                  "--button=Send to the developer:2", "--button=Close:0", text=text)
+    if code == 2:
+        send_log()
+
+
+def send_log():
+    """Our own window for sending the logs to the developer, as an issue on the repository."""
+    if not anyps5.log_relay().startswith("https://"):
+        show("Not set up yet", "Sending logs is not set up yet in this version.")
+        return
+    code, answer = yad("--form", "--width=720", "--height=460", "--separator=\t",
+                       "--text=<b>Send your logs to the developer</b>\n\nTell what happened, and which game. "
+                       "The title is a few words,\nfor example: Silent Hill closes at the start.",
+                       "--field=Title", "",
+                       "--field=What happened:TXT", "", "--button=Cancel:1", "--button=Next:0")
+    if code != 0:
+        return
+    summary, _, what = answer.partition("\t")
+    what = what.rstrip("\t").replace("\\n", "\n")
+    if not summary.strip():
+        show("Nothing was sent", "Give the log a short title.")
+        return
+    report = anyps5.log_report()
+    preview = [f"Title: {summary.strip()}", "", "What happened:", anyps5.hide_private(what.strip()), "",
+               "This computer:", report["system"]]
+    for log in report["logs"]:
+        preview += ["", f"===== {log['name']} =====", log["text"]]
+    code, _ = yad("--text-info", "--wrap", "--width=1000", "--height=640", "--button=Cancel:1",
+                  "--button=Send:0", "--text=<b>This is everything that will be sent.</b> It becomes a public "
+                  "issue on GitHub, where anyone can read it.\nLogins and addresses have been replaced with "
+                  "[hidden] and [address].", text="\n".join(preview))
+    if code != 0:
+        return
+    result = working("Sending the log", lambda window: anyps5.send_log(summary.strip(), what.strip(), report))
+    if result is not None:
+        number, url = result
+        show("Sent", f"Thank you. Your log is issue #{number}:\n{url}")
 
 
 WINDOW_STYLES = {"System default": "system", "Dark": "dark", "Light": "light"}

@@ -1,0 +1,13 @@
+# Only needed to set the relay up from a terminal with `npx wrangler deploy`; the Cloudflare dashboard works too.
+name = "ps5bato-log-relay"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+REPOSITORY = "rmach89/ps5bato"
+
+# Limits each computer to 5 logs a day. Create it with `npx wrangler kv namespace create LIMITS`
+# and put the id it prints here, then remove the # in front of the three lines.
+# [[kv_namespaces]]
+# binding = "LIMITS"
+# id = "put-the-id-here"

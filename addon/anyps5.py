@@ -1478,6 +1478,96 @@ def linked():
 
 # ---------------------------------------------------------------------- setup
 
+# ------------------------------------------------------------ sending a log
+
+# The relay that turns a sent log into an issue on the repository (relay/ in the repository). LOG_RELAY in
+# anyps5.conf overrides it.
+LOG_RELAY = ""
+GAME_LOGS = ("anyps5.log", "kytyps5.log", "kytyplus.log", "sharpemu.log")
+OTHER_LOGS = ("anyps5-convert.log", "anyps5-update.log")
+
+
+def log_relay():
+    return read_conf().get("LOG_RELAY", LOG_RELAY).strip()
+
+
+def hide_private(text):
+    """Blanks logins and other personal details, as a sent log is public."""
+    settings = scraper_settings()
+    for key in ("SS_DEVID", "SS_DEVPASSWORD", "SS_USER", "SS_PASSWORD", "IGDB_ID", "IGDB_SECRET", "TGDB_KEY"):
+        value = settings.get(key)
+        if value and len(value) >= 3:
+            text = text.replace(value, "[hidden]")
+    text = re.sub(r"\b(?!127\.0\.0\.1\b)(?:\d{1,3}\.){3}\d{1,3}\b", "[address]", text)
+    text = re.sub(r"\b(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}\b", "[address]", text)
+    text = re.sub(r"[\w.+-]+@[\w-]+\.[\w.-]+", "[email]", text)
+    return re.sub(r"(?i)((?:token|password|passwd|secret|apikey|api_key|key)\s*[=:]\s*)\S+", r"\1[hidden]", text)
+
+
+def tail(path, limit):
+    with open(path, "rb") as file:
+        file.seek(max(0, path.stat().st_size - limit))
+        text = file.read().decode("utf-8", "replace")
+    return text if path.stat().st_size <= limit else "[earlier lines left out]\n" + text.split("\n", 1)[-1]
+
+
+def log_report():
+    """What a sent log holds: {"system": text, "logs": [{"name", "text"}]}, with private details blanked."""
+    lines = []
+    with contextlib.suppress(OSError):
+        lines.append("Batocera " + (ROOT / "usr/share/batocera/batocera.version").read_text().strip())
+    with contextlib.suppress(OSError):
+        model = re.search(r"model name\s*:\s*(.+)", Path("/proc/cpuinfo").read_text())
+        if model:
+            lines.append("CPU " + model.group(1).strip())
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        graphics = subprocess.run(["lspci", "-mm"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                                  timeout=10).stdout
+        lines += ["Graphics " + line.split('" "', 2)[-1].strip('"') for line in graphics.splitlines()
+                  if '"VGA' in line or '"3D' in line or '"Display' in line]
+    with contextlib.suppress(OSError):
+        lines.append("PS5 on Batocera " + (HOME / ".commit").read_text().strip()[:12])
+    lines.append(f"AnyPS5 {runtime_version() or 'not installed'} ({channel()})")
+    for key, emulator in emulators.EMULATORS.items():
+        with contextlib.suppress(OSError, ValueError, AttributeError):
+            lines.append(f"{emulator.name} " + json.loads((EMULATORS_DIR / key / ".anyps5-addon.json").read_text())
+                         .get("version", ""))
+    lines += [f"[{level}] {text}" for level, text in check_system()]
+    logs = []
+    game_logs = sorted((LOGS / name for name in GAME_LOGS if (LOGS / name).is_file()),
+                       key=lambda path: path.stat().st_mtime, reverse=True)
+    for number, path in enumerate(game_logs[:2]):
+        with contextlib.suppress(OSError):
+            logs.append({"name": path.name, "text": hide_private(tail(path, 30000 if number == 0 else 6000))})
+    for name in OTHER_LOGS:
+        with contextlib.suppress(OSError):
+            if (LOGS / name).is_file():
+                logs.append({"name": name, "text": hide_private(tail(LOGS / name, 5000))})
+    return {"system": hide_private("\n".join(lines)), "logs": logs}
+
+
+def send_log(summary, what, report):
+    """Sends a log to the relay. Returns the issue's (number, address)."""
+    relay = log_relay()
+    if not relay.startswith("https://"):
+        raise AddonError("Sending logs is not set up yet.")
+    body = json.dumps({"summary": summary, "what": hide_private(what), **report}).encode()
+    request = urllib.request.Request(relay, data=body, method="POST", headers={
+        "Content-Type": "application/json", "X-PS5-Batocera": "log-1", "User-Agent": "anyps5-batocera"})
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            answer = json.load(response)
+    except urllib.error.HTTPError as error:
+        try:
+            message = json.load(error).get("error")
+        except (ValueError, OSError, AttributeError):
+            message = None
+        raise AddonError(message or f"The log was not taken (error {error.code}).") from None
+    except (OSError, ValueError):
+        raise AddonError("The log could not be sent. Check the internet connection.") from None
+    return answer.get("number"), answer.get("url", "")
+
+
 def check_system():
     """[(level, text)] with level ok, warn or bad."""
     results = []

@@ -104,6 +104,13 @@ places. A theme's own PS5 artwork is never replaced. After installing a theme, c
 **Add PS5 artwork to my themes**, or restart. Replace the `ps5-*` files in `/userdata/system/add-ons/ps5` to use
 other pictures.
 
+## Sending a log
+
+**Show the last game log** has **Send to the developer**. It asks what happened, then shows everything that will be
+sent: the game logs, the conversion log and a description of the computer. Logins, network addresses and email
+addresses are blanked first, because the log becomes a public issue on GitHub. It goes through a small relay
+(`relay/`), so no GitHub account is needed.
+
 ## Game artwork and details
 
 Batocera's own scraper does not know PlayStation 5, so the AnyPS5 converter has one. **Get artwork and details for my

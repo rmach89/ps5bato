@@ -420,7 +420,14 @@ def download(url, target, report):
 
 def save_media(url, folder, stem):
     """Saves a picture or video under a name that fits what it really is. Returns the file name, or ''."""
-    body = fetch(url, limit=MAX_VIDEO if stem.endswith("-video") else MAX_PICTURE, timeout=90)
+    if url.startswith("file://"):
+        # a picture from the game's own folder
+        try:
+            body = Path(urllib.parse.unquote(urllib.parse.urlparse(url).path)).read_bytes()[:MAX_PICTURE + 1]
+        except OSError:
+            raise SiteError("not found") from None
+    else:
+        body = fetch(url, limit=MAX_VIDEO if stem.endswith("-video") else MAX_PICTURE, timeout=90)
     extension = (".png" if body.startswith(b"\x89PNG") else ".jpg" if body.startswith(b"\xff\xd8\xff")
                  else ".webp" if body[:4] == b"RIFF" and body[8:12] == b"WEBP" else ".mp4" if body[4:8] == b"ftyp" else "")
     if not extension or (extension == ".mp4") != stem.endswith("-video"):

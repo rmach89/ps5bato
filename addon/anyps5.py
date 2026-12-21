@@ -773,6 +773,20 @@ def current_artwork(path):
     return found
 
 
+def own_artwork(path):
+    """[(kind, file)]: the pictures in the game's own folder. pic0 and pic1 are its backgrounds, icon0 its icon."""
+    folder = next((f for f in (path / "app0" / "sce_sys", path / "sce_sys") if f.is_dir()), None)
+    found = []
+    for name in ("pic0", "pic1"):
+        for picture in sorted(folder.glob(f"{name}.*")) if folder else ():
+            if picture.suffix.lower() in (".png", ".jpg", ".jpeg"):
+                found += [("fanart", picture), ("screenshot", picture)]
+    for picture in sorted(folder.glob("icon0.*")) if folder else ():
+        if picture.suffix.lower() in (".png", ".jpg", ".jpeg"):
+            found.append(("box", picture))
+    return found
+
+
 def scrape(games, report=None, title=None, choose=None):
     """Gets artwork and details for games. With choose(title, choices), the artwork is picked for each game.
     Returns (lines to show, {site: problem})."""
@@ -789,6 +803,11 @@ def scrape(games, report=None, title=None, choose=None):
         report.percent(100 * number / len(games))
         name = title or game_title(path)
         found, sources = finder.look_up(name)
+        # the game's own pictures come after the sites', and are there even when no site knows the game
+        own = own_artwork(path) if path.is_dir() else []
+        found["pictures"] += [{"site": "From the game", "kind": kind, "url": file.as_uri()} for kind, file in own]
+        if not sources and own:
+            sources = ["the game's own pictures"]
         if not sources:
             lines.append(f"{name}: not found")
             continue

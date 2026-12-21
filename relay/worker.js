@@ -40,6 +40,10 @@ function github(env, path, accept = "application/vnd.github+json") {
 }
 
 async function artwork(request, env, url, context) {
+  // only the AnyPS5 converter asks for artwork; a browser or another program is turned away
+  if (request.headers.get("X-PS5-Batocera") !== "artwork-1") {
+    return answer({error: "This address only gives artwork to the AnyPS5 converter."}, 403);
+  }
   if (!env.GITHUB_TOKEN) {
     return answer({error: "The relay is not set up yet."}, 503);
   }

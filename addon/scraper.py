@@ -549,6 +549,7 @@ class MobyGames:
 
 
 RELAY = ""  # set by the add-on: the relay that hands out the private artwork repository
+RELAY_MARK = {"X-PS5-Batocera": "artwork-1"}  # the relay gives artwork only to requests that carry it
 
 
 class PS5Bato:
@@ -567,7 +568,7 @@ class PS5Bato:
             saved = json.loads(self.record.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             saved = {}
-        headers = {"User-Agent": AGENT}
+        headers = {"User-Agent": AGENT, **RELAY_MARK}
         if saved.get("etag"):
             headers["If-None-Match"] = saved["etag"]
         request = urllib.request.Request(RELAY.rstrip("/") + "/artwork/list", headers=headers)
@@ -626,7 +627,8 @@ def save_media(url, folder, stem):
         except OSError:
             raise SiteError("not found") from None
     else:
-        body = fetch(url, limit=MAX_VIDEO if stem.endswith("-video") else MAX_PICTURE, timeout=90)
+        mark = RELAY_MARK if RELAY and url.startswith(RELAY.rstrip("/") + "/artwork/") else None
+        body = fetch(url, headers=mark, limit=MAX_VIDEO if stem.endswith("-video") else MAX_PICTURE, timeout=90)
     extension = (".png" if body.startswith(b"\x89PNG") else ".jpg" if body.startswith(b"\xff\xd8\xff")
                  else ".webp" if body[:4] == b"RIFF" and body[8:12] == b"WEBP" else ".mp4" if body[4:8] == b"ftyp" else "")
     if not extension or (extension == ".mp4") != stem.endswith("-video"):

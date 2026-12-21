@@ -305,8 +305,10 @@ def choose_games():
     if not games:
         show("No PS5 games yet", "Convert or add a game first.")
         return []
+    # the converted copy of a game is marked, as in the game list
     chosen = pick_games("Choose the games to get artwork and details for.",
-                        [(anyps5.game_title(game), game) for game in games], True)
+                        [(anyps5.game_title(game) + (" (AnyPS5)" if (game / "app.elf").is_file() else ""), game)
+                         for game in games], True)
     return [anyps5.Path(line) for line in chosen]
 
 

@@ -4,11 +4,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import difflib
 import html
 import json
 import os
 import re
+import shutil
+import tempfile
 import time
 import unicodedata
 import urllib.error
@@ -24,7 +27,14 @@ SITES = {"screenscraper": "ScreenScraper", "launchbox": "LaunchBox", "igdb": "IG
 SCREENSCRAPER_PS5, IGDB_PS5, THEGAMESDB_PS5, LAUNCHBOX_PS5 = 284, 167, 4980, "Sony Playstation 5"
 SECRETS = {"SS_DEVID", "SS_DEVPASSWORD", "SS_PASSWORD", "IGDB_SECRET", "TGDB_KEY"}
 DETAILS = ("desc", "rating", "releasedate", "developer", "publisher", "genre", "players")
-PICTURES = ("screenshot", "box", "logo", "fanart")
+PICTURES = ("screenshot", "box", "boxback", "box3d", "logo", "fanart", "titleshot")
+# What EmulationStation can show, and the kinds of artwork each can take:
+# (gamelist field, name in the windows, kinds, file name ending)
+SLOTS = (("image", "Picture", ("screenshot", "box"), "image"), ("thumbnail", "Box front", ("box",), "thumb"),
+         ("boxback", "Box back", ("boxback",), "boxback"), ("boxart", "3D box", ("box3d",), "box3d"),
+         ("marquee", "Logo", ("logo",), "marquee"), ("fanart", "Fan art", ("fanart",), "fanart"),
+         ("titleshot", "Title screen", ("titleshot",), "titleshot"), ("video", "Video", ("video",), "video"))
+PER_KIND = 4  # pictures of one kind offered from one site
 MAX_PICTURE = 40 * 1024 * 1024
 MAX_VIDEO = 200 * 1024 * 1024
 
@@ -198,21 +208,26 @@ class ScreenScraper:
                  "publisher": text(game.get("editeur")), "genre": ", ".join(g for g in genres if g),
                  "players": text(game.get("joueurs"))}
         media = self.by_region(game.get("medias"))
-        for name, types in (("screenshot", ("ss",)), ("box", ("box-2D",)), ("logo", ("wheel-hd", "wheel")),
-                            ("fanart", ("fanart",)), ("video", ("video-normalized", "video"))):
-            found[name] = next((m["url"]
-                               for kind in types for m in media if m.get("type") == kind and m.get("url")), "")
+        found["pictures"] = []
+        for name, types in (("screenshot", ("ss",)), ("box", ("box-2D",)), ("boxback", ("box-2D-back",)),
+                            ("box3d", ("box-3D",)), ("logo", ("wheel-hd", "wheel")), ("fanart", ("fanart",)),
+                            ("titleshot", ("sstitle",)), ("video", ("video-normalized", "video"))):
+            urls = list(dict.fromkeys(m["url"] for kind in types for m in media if m.get("type") == kind and m.get("url")))
+            found["pictures"] += [(name, url) for url in urls[:1 if name == "video" else PER_KIND]]
         return found
 
 
 class LaunchBox:
     """LaunchBox has no search service. Its whole database is one download, of which only PS5 is kept."""
     KINDS = {"Box - Front": "box", "Box - Front - Reconstructed": "box", "Fanart - Box - Front": "box",
-             "Screenshot - Gameplay": "screenshot", "Screenshot - Game Title": "screenshot",
+             "Box - Back": "boxback", "Box - Back - Reconstructed": "boxback", "Box - 3D": "box3d",
+             "Screenshot - Gameplay": "screenshot", "Screenshot - Game Title": "titleshot",
              "Clear Logo": "logo", "Fanart - Background": "fanart"}
 
     def __init__(self, settings, report, folder):
-        self.report, self.index = report, folder / "launchbox-ps5.json"
+        # every picture of each kind now, so the index file got a new name
+        (folder / "launchbox-ps5.json").unlink(missing_ok=True)
+        self.report, self.index = report, folder / "launchbox-ps5-all.json"
         self.games = None
 
     def load(self):
@@ -254,8 +269,7 @@ class LaunchBox:
                     if kind and item.get("FileName"):
                         region = {"World": 0, "North America": 1, "": 2, "Europe": 3}.get(item.get("Region", ""), 4)
                         rank = [order.index(item["Type"]), region]
-                        if kind not in game["pictures"] or rank < game["pictures"][kind][0]:
-                            game["pictures"][kind] = [rank, item["FileName"]]
+                        game["pictures"].setdefault(kind, []).append([rank, item["FileName"]])
         finally:
             archive.unlink(missing_ok=True)
         if not games:
@@ -284,8 +298,9 @@ class LaunchBox:
         if game is None:
             return None
         found = {name: game.get(name, "") for name in DETAILS}
-        for kind, (_, name) in game["pictures"].items():
-            found[kind] = "https://images.launchbox-app.com/" + urllib.parse.quote(name)
+        found["pictures"] = [(kind, "https://images.launchbox-app.com/" + urllib.parse.quote(name))
+                             for kind, items in game["pictures"].items()
+                             for _, name in sorted(items)[:PER_KIND]]
         return found
 
 
@@ -317,9 +332,9 @@ class IGDB:
 
     @staticmethod
     def read(game):
-        def picture(items, size):
-            name = next((i["image_id"] for i in items or [] if isinstance(i, dict) and i.get("image_id")), "")
-            return f"https://images.igdb.com/igdb/image/upload/{size}/{name}.jpg" if name else ""
+        def pictures(kind, items, size):
+            names = [i["image_id"] for i in items or [] if isinstance(i, dict) and i.get("image_id")]
+            return [(kind, f"https://images.igdb.com/igdb/image/upload/{size}/{name}.jpg") for name in names[:PER_KIND]]
 
         def companies(role):
             return ", ".join(c["company"]["name"] for c in game.get("involved_companies") or []
@@ -331,9 +346,10 @@ class IGDB:
                 "releasedate": time.strftime("%Y%m%dT000000", time.gmtime(min(dates))) if dates else "",
                 "developer": companies("developer"), "publisher": companies("publisher"),
                 "genre": ", ".join(g["name"] for g in game.get("genres") or [] if g.get("name")),
-                "players": f"1-{most}" if most > 1 else "", "box": picture([game.get("cover")], "t_cover_big_2x"),
-                "screenshot": picture(game.get("screenshots"), "t_1080p"),
-                "fanart": picture(game.get("artworks"), "t_1080p")}
+                "players": f"1-{most}" if most > 1 else "",
+                "pictures": pictures("box", [game.get("cover")], "t_cover_big_2x")
+                + pictures("screenshot", game.get("screenshots"), "t_1080p")
+                + pictures("fanart", game.get("artworks"), "t_1080p")}
 
 
 class TheGamesDB:
@@ -354,7 +370,7 @@ class TheGamesDB:
             return None
         number = str(game["id"])
         found = {"desc": game.get("overview") or "", "releasedate": date(game.get("release_date")),
-                 "players": str(game.get("players") or "")}
+                 "players": str(game.get("players") or ""), "pictures": []}
         boxart = (answer.get("include") or {}).get("boxart") or {}
         self.pictures(found, boxart.get("base_url"), (boxart.get("data") or {}).get(number))
         more = (self.ask("Games/Images", games_id=number).get("data") or {})
@@ -364,12 +380,16 @@ class TheGamesDB:
     @staticmethod
     def pictures(found, bases, items):
         base = (bases or {}).get("original") or (bases or {}).get("large") or ""
-        kinds = {"screenshot": "screenshot", "clearlogo": "logo", "fanart": "fanart"}
+        kinds = {"screenshot": "screenshot", "clearlogo": "logo", "fanart": "fanart", "titlescreen": "titleshot"}
         for item in items or [] if base else []:
-            kind = "box" if item.get("type") == "boxart" and item.get(
-                "side") == "front" else kinds.get(item.get("type"))
-            if kind and item.get("filename") and not found.get(kind):
-                found[kind] = base + urllib.parse.quote(item["filename"])
+            if item.get("type") == "boxart":
+                kind = {"front": "box", "back": "boxback"}.get(item.get("side"))
+            else:
+                kind = kinds.get(item.get("type"))
+            address = base + urllib.parse.quote(item["filename"]) if item.get("filename") else ""
+            already = [url for k, url in found["pictures"] if k == kind]
+            if kind and address and address not in already and len(already) < PER_KIND:
+                found["pictures"].append((kind, address))
 
 
 CLASSES = {"screenscraper": ScreenScraper, "launchbox": LaunchBox, "igdb": IGDB, "thegamesdb": TheGamesDB}
@@ -402,15 +422,26 @@ def save_media(url, folder, stem):
     return f"{stem}{extension}"
 
 
+def store_media(path, folder, stem):
+    """Puts a picture that was already downloaded in place. Returns the file name."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in (".png", ".jpg", ".webp", ".mp4"):
+        (folder / f"{stem}{old}").unlink(missing_ok=True)
+    shutil.copyfile(path, folder / f"{stem}{path.suffix}")
+    return f"{stem}{path.suffix}"
+
+
 class Scraper:
     def __init__(self, settings, report, folder):
+        self.folder = Path(folder)
         self.sites = {name: CLASSES[name](settings, report, folder) for name in settings.order()}
         self.videos = settings.get("VIDEOS", "no") == "yes"
         self.report, self.problems = report, {}
 
     def look_up(self, title):
-        """Everything the sites know: {field: [values in site order]}, and the sites that knew the game."""
-        found, sources = {}, []
+        """Everything the sites know: {field: [values in site order], "pictures": [{site, kind, url}]},
+        and the sites that knew the game."""
+        found, sources = {"pictures": []}, []
         for name, site in self.sites.items():
             if name in self.problems:
                 continue
@@ -427,29 +458,94 @@ class Scraper:
                 continue
             if result:
                 sources.append(SITES[name])
+                for kind, url in result.pop("pictures", []):
+                    if url:
+                        found["pictures"].append({"site": SITES[name], "kind": kind, "url": url})
                 for key, value in result.items():
                     if value:
                         found.setdefault(key, []).append(value)
         return found, sources
 
-    def media(self, found, roms, stem, title):
-        """Downloads the pictures. Returns {gamelist field: path}."""
-        plan = [("image", "image", found.get("screenshot", []) + found.get("box", [])),
-                ("thumbnail", "thumb", found.get("box", [])), ("marquee", "marquee", found.get("logo", [])),
-                ("fanart", "fanart", found.get("fanart", []))]
-        if self.videos:
-            plan.append(("video", "video", found.get("video", [])))
-        saved = {}
-        for field, ending, addresses in plan:
-            folder = "videos" if field == "video" else "images"
-            for address in addresses:
+    def offers(self, found):
+        """[(slot, picture)] in slot order, each picture once per slot."""
+        offers = []
+        for slot in SLOTS:
+            if slot[0] == "video" and not self.videos:
+                continue
+            seen = set()
+            for kind in slot[2]:  # screenshots before box art for the picture
+                for picture in found.get("pictures", []):
+                    if picture["kind"] == kind and picture["url"] not in seen:
+                        seen.add(picture["url"])
+                        offers.append((slot, picture))
+        return offers
+
+    def media(self, found, roms, stem, title, choose=None, current=None):
+        """Downloads the artwork. With choose, every picture the sites have is shown first, and only the chosen
+        ones are kept; artwork the game already has stays unless something else is chosen for its place.
+        Returns {gamelist field: path} for the places that changed, or None when the game was skipped."""
+        offers = self.offers(found)
+        if choose is None:
+            saved = {}
+            for slot, picture in offers:
+                if slot[0] in saved:
+                    continue
                 self.report.check()
-                self.report.message(f"{title}: downloading {field}")
+                self.report.message(f"{title}: downloading {slot[1].lower()}")
+                with contextlib.suppress(SiteError):
+                    name = save_media(picture["url"], roms / ("videos" if slot[0] == "video" else "images"),
+                                      f"{stem}-{slot[3]}")
+                    if name:
+                        saved[slot[0]] = f"./{'videos' if slot[0] == 'video' else 'images'}/{name}"
+            return saved
+        work = Path(tempfile.mkdtemp(prefix=".artwork-", dir=self.folder))
+        try:
+            files, choices = {}, []
+            for slot in SLOTS:
+                if current and current.get(slot[0]):
+                    choices.append({"field": slot[0], "label": slot[1], "site": "Keep the current one",
+                                    "file": current[slot[0]], "url": ""})
+                for offer_slot, picture in offers:
+                    if offer_slot is not slot:
+                        continue
+                    url = picture["url"]
+                    if slot[0] != "video" and url not in files:
+                        self.report.check()
+                        self.report.message(f"{title}: getting {picture['site']} pictures to choose from")
+                        try:
+                            name = save_media(url, work, str(len(files)))
+                        except SiteError:
+                            name = ""
+                        files[url] = work / name if name else None
+                    if slot[0] == "video" or files.get(url):
+                        choices.append({"field": slot[0], "label": slot[1], "site": picture["site"],
+                                        "file": str(files[url]) if slot[0] != "video" else "", "url": url})
+            if not choices:
+                return {}
+            chosen = choose(title, choices)
+            if chosen is None:
+                return None
+            saved, done = {}, set()
+            for index in sorted(chosen):
+                choice = choices[index]
+                if choice["field"] in done:
+                    continue  # one per place: the first ticked
+                done.add(choice["field"])
+                if not choice["url"]:
+                    continue  # kept as it is
+                slot = next(slot for slot in SLOTS if slot[0] == choice["field"])
+                folder = "videos" if slot[0] == "video" else "images"
+                self.report.check()
+                self.report.message(f"{title}: saving {slot[1].lower()} from {choice['site']}")
                 try:
-                    name = save_media(address, roms / folder, f"{stem}-{ending}")
-                except SiteError:
+                    if choice["file"]:
+                        name = store_media(Path(choice["file"]), roms / folder, f"{stem}-{slot[3]}")
+                    else:
+                        name = save_media(choice["url"], roms / folder, f"{stem}-{slot[3]}")
+                except (SiteError, OSError):
                     continue
                 if name:
-                    saved[field] = f"./{folder}/{name}"
-                    break
-        return saved
+                    saved[slot[0]] = f"./{folder}/{name}"
+            return saved
+        finally:
+            shutil.rmtree(work, ignore_errors=True)

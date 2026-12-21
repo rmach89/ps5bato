@@ -315,8 +315,18 @@ def scrape():
         if code != 0 or not title.strip():
             return
         title = title.strip()
+    choose = choose_artwork
+    if len(games) > 1:
+        code, _ = yad("--width=620", "--button=Pick automatically:2", "--button=Cancel:1",
+                      "--button=Choose for each game:0", "--text=<b>Choose the artwork yourself?</b>\n\n"
+                      "You can see every picture the sites have for each game and pick what to keep, "
+                      "or let the first site that has a picture fill each place.")
+        if code == 1 or code == 252:
+            return
+        if code == 2:
+            choose = None
     names = ", ".join(anyps5.scraper.SITES[name] for name in settings.order())
-    result = working(f"Asking {names}", lambda window: anyps5.scrape(games, window, title))
+    result = working(f"Asking {names}", lambda window: anyps5.scrape(games, window, title, choose))
     if result is None:
         return
     anyps5.refresh_game_list()
@@ -325,6 +335,44 @@ def scrape():
         lines = [*lines, "", "Sites that could not be used:", *(f"{site}: {text}" for site, text in problems.items())]
     yad("--text-info", "--wrap", "--width=820", "--height=460", "--button=Close:0",
         "--text=Finished. Close the file manager to see the new artwork.", text="\n".join(lines))
+
+
+def preview(file, number, folder):
+    """A small copy of a picture for the artwork list."""
+    target = os.path.join(folder, f"{number}.png")
+    try:
+        from PIL import Image
+        with Image.open(file or ICON) as picture:
+            picture = picture.convert("RGBA")
+            picture.thumbnail((220, 124) if file else (64, 64))
+            picture.save(target)
+        return target
+    except (ImportError, OSError, ValueError):
+        return ICON
+
+
+def choose_artwork(title, choices):
+    """Shows every picture found for a game; returns the numbers of the ticked ones, or None to skip the game."""
+    folder = tempfile.mkdtemp(prefix="anyps5-previews-")
+    try:
+        rows, first = [], set()
+        for number, choice in enumerate(choices):
+            # the top one of each place is ticked: the current artwork, or else the first site's
+            ticked = choice["field"] not in first
+            first.add(choice["field"])
+            rows += ["TRUE" if ticked else "FALSE", preview(choice["file"], number, folder),
+                     choice["label"], choice["site"], str(number)]
+        code, chosen = yad("--list", "--checklist", "--width=900", "--height=720", "--separator=",
+                           "--column=:CHK", "--column=:IMG", "--column=Place", "--column=From", "--column=n",
+                           "--hide-column=5", "--print-column=5",
+                           f"--text=<b>{html.escape(title)}</b>\n\nTick the artwork to keep, one for each place. "
+                           "If you tick more than one, the top one is used.\nA place with nothing ticked keeps "
+                           "what it has now.", "--button=Skip this game:1", "--button=Save:0", *rows)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    if code != 0:
+        return None
+    return {int(line) for line in chosen.splitlines() if line.strip().isdigit()}
 
 
 def scraper_accounts():

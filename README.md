@@ -110,6 +110,12 @@ games** fetches screenshots, box art, logos, backgrounds, descriptions, ratings 
 games only, and what one does not have is filled in from the next. A game without a clear match is left alone; choose
 it by itself to search for another name.
 
+You can pick the artwork yourself: for each game, a window shows every picture the sites have, with a preview and
+where it comes from, so you can take the box front from one site and the box back from another. You choose for each
+place EmulationStation can show: picture, box front, box back, 3D box, logo, fan art, title screen and video. The
+artwork a game already has is listed first and stays unless you tick something else for its place. With several
+games you can also let it pick automatically. (EmulationStation has no place for a spine.)
+
 | Site | What it needs, under **Artwork sites and logins** |
 |---|---|
 | ScreenScraper | A developer ID and password, requested on the ScreenScraper forum, and your own account |

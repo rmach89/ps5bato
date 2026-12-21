@@ -698,8 +698,25 @@ def game_title(path):
     return read_metadata(files, fallback)[0] if files else fallback
 
 
-def scrape(games, report=None, title=None):
-    """Gets artwork and details for games. Returns (lines to show, {site: problem})."""
+def current_artwork(path):
+    """{gamelist field: file} for the artwork a game has now."""
+    try:
+        root = ET.parse(ROMS / "gamelist.xml").getroot()
+    except (OSError, ET.ParseError):
+        return {}
+    entry = next((g for g in root.findall("game") if g.findtext("path") == f"./{path.name}"), None)
+    found = {}
+    for slot in scraper.SLOTS if entry is not None else ():
+        value = (entry.findtext(slot[0]) or "").strip()
+        file = (ROMS / value).resolve() if value.startswith("./") else Path(value)
+        if value and file.is_file():
+            found[slot[0]] = str(file)
+    return found
+
+
+def scrape(games, report=None, title=None, choose=None):
+    """Gets artwork and details for games. With choose(title, choices), the artwork is picked for each game.
+    Returns (lines to show, {site: problem})."""
     report = report or Report()
     finder = scraper.Scraper(scraper_settings(), report, HOME)
     if not finder.sites:
@@ -712,22 +729,27 @@ def scrape(games, report=None, title=None):
         if not sources:
             lines.append(f"{name}: not found")
             continue
-        media = finder.media(found, ROMS, path.stem, name)
+        media = finder.media(found, ROMS, path.stem, name, choose, current_artwork(path) if choose else None)
+        if media is None:
+            lines.append(f"{name}: skipped")
+            continue
         # read again for every game, so a cancelled run keeps what it finished
-        add_to_gamelist(path, name)
-        root = ET.parse(ROMS / "gamelist.xml").getroot()
-        key = f"./{path.name}"
-        entry = next(g for g in root.findall("game") if g.findtext("path") == key)
-        for field, value in {**{f: found[f][0] for f in scraper.DETAILS if found.get(f)}, **media}.items():
-            item = entry.find(field)
-            if item is None:
-                item = ET.SubElement(entry, field)
-            own = (item.text or "").startswith((f"{key}/", "./images/", "./videos/"))
-            # pictures the user chose elsewhere stay
-            if field not in media or not item.text or own:
-                item.text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(value))
-        write_gamelist(root)
-        lines.append(f"{name}: {', '.join(sources)}" + ("" if media else " (details only, no pictures)"))
+        with gamelist_lock():
+            add_to_gamelist(path, name)
+            root = ET.parse(ROMS / "gamelist.xml").getroot()
+            key = f"./{path.name}"
+            entry = next(g for g in root.findall("game") if g.findtext("path") == key)
+            for field, value in {**{f: found[f][0] for f in scraper.DETAILS if found.get(f)}, **media}.items():
+                item = entry.find(field)
+                if item is None:
+                    item = ET.SubElement(entry, field)
+                own = (item.text or "").startswith((f"{key}/", "./images/", "./videos/"))
+                # pictures the user chose elsewhere stay, unless they picked a new one here
+                if field not in media or not item.text or own or choose:
+                    item.text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(value))
+            write_gamelist(root)
+        lines.append(f"{name}: {', '.join(sources)}" + (f" ({len(media)} pictures saved)" if media
+                                                       else " (details only, no new pictures)"))
     return lines, {scraper.SITES[name]: problem for name, problem in finder.problems.items()}
 
 

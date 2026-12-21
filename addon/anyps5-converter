@@ -115,11 +115,21 @@ def convert(folder, relink=True):
     if result is None:
         return
     final, title, warnings = result
-    anyps5.refresh_game_list()
-    body = f"{title} is in:\n{final}\n\nClose the file manager and look under PlayStation 5."
+    suggested = f"{title} (AnyPS5)" if relink else title
+    body = f"{title} is in:\n{final}"
     if warnings:
         body += "\n\nNotes:\n" + "\n".join(warnings[:10])
-    show("Conversion finished" if relink else "Game added", body)
+    code, name = yad("--entry", "--width=720", f"--entry-text={suggested}", "--button=Save:0",
+                     f"--text=<b>{'Conversion finished' if relink else 'Game added'}</b>\n\n{html.escape(body)}"
+                     "\n\nIt will be under PlayStation 5 when you close the file manager.\n"
+                     "Name in the game list (you can change it later in EmulationStation):")
+    name = " ".join((name or "").split())
+    if code == 0 and name and name != suggested:
+        try:
+            anyps5.set_game_name(final, name)
+        except (OSError, ValueError, anyps5.ET.ParseError):
+            show("The name was not changed", "The game list could not be read. Rename the game in EmulationStation.")
+    anyps5.refresh_game_list()
 
 
 def choose_and_add():

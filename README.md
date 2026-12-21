@@ -40,8 +40,9 @@ EmulationStation restarts at the end. Run the same command again to update the a
 2. Choose **Convert a game folder**, or **Add a game without converting** to use it with the emulators only.
    Pick the folder with `eboot.bin`. Games on the same drive are linked, so they take no extra space.
 3. Close the file manager. The game is under PlayStation 5. A converted game is saved as `Title [ID].anyps5.ps5` and
-   listed as "Title (AnyPS5)", so it stays apart from the game folder itself, which can be in the list too. Converted
-   games start in AnyPS5, others in KytyPS5.
+   listed as "Title (AnyPS5)", so it stays apart from the game folder itself, which can be in the list too. When the
+   conversion is done you can type another name for the list; you can also rename the folder or change the name later
+   in EmulationStation, and the add-on leaves both alone. Converted games start in AnyPS5, others in KytyPS5.
 
 You can also right-click a game folder and choose **Convert PS5 game with AnyPS5**, in Batocera's file manager (F1) or
 in Dolphin, under *Batocera*, with the KDE Plasma desktop from BUA or SBUA.

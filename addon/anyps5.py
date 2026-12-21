@@ -480,7 +480,7 @@ def convert_game(folder, report=None, relink=True):
                 copy_resources(game, output / "app0", report)
                 report.check()
             (output / "anyps5-addon.json").write_text(json.dumps(
-                {"title": title, "titleId": title_id, "anyps5": runtime_version(), "toIntel": to_intel},
+                {"title": title, "titleId": title_id, "anyps5": runtime_version(), "toIntel": to_intel, "naming": 2},
                 ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
             if is_our_link(final):
                 final.unlink()
@@ -1257,20 +1257,49 @@ def link():
     return 0
 
 
+def set_game_name(game_dir, name):
+    """The game's name in the game list."""
+    with gamelist_lock():
+        add_to_gamelist(game_dir, name)
+        path = ROMS / "gamelist.xml"
+        root = ET.parse(path).getroot()
+        key = f"./{game_dir.relative_to(ROMS)}"
+        for entry in root.findall("game"):
+            if entry.findtext("path") == key:
+                item = entry.find("name")
+                if item is None:
+                    item = ET.SubElement(entry, "name")
+                item.text = name
+        write_gamelist(root)
+
+
 def rename_converted():
     """Gives games converted before the .anyps5.ps5 names their new name. Their artwork, saves and options go with
     them; an emulator chosen for the old name stays with it, so the converted game starts in AnyPS5.
     Returns whether anything was renamed."""
     renamed = {}
     for game in converted_games():
-        if game.name.lower().endswith(CONVERTED_SUFFIX) or not (game / "anyps5-addon.json").is_file():
+        details = game / "anyps5-addon.json"
+        try:
+            info = json.loads(details.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
             continue
-        target = game.with_name(game.name[:-len(".ps5")] + CONVERTED_SUFFIX)
-        if os.path.lexists(target):
+        # once only: a folder the user renamed afterwards keeps its name
+        if not isinstance(info, dict) or info.get("naming"):
             continue
-        with contextlib.suppress(OSError):
-            game.rename(target)
+        target = game
+        if not game.name.lower().endswith(CONVERTED_SUFFIX):
+            target = game.with_name(game.name[:-len(".ps5")] + CONVERTED_SUFFIX)
+            if os.path.lexists(target):
+                continue
+            try:
+                game.rename(target)
+            except OSError:
+                continue
             renamed[game.name] = target.name
+        with contextlib.suppress(OSError):
+            (target / "anyps5-addon.json").write_text(json.dumps({**info, "naming": 2}, ensure_ascii=False, indent=1)
+                                                      + "\n", encoding="utf-8")
     if not renamed:
         return False
     with gamelist_lock():

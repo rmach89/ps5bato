@@ -61,9 +61,10 @@ copy_files() {
         name=$(basename "$file")
         case "$name" in
             service) continue ;;
-            launcher)
-                mkdir -p "$ADDON/launcher"
-                cp -r "$file/." "$ADDON/launcher/"
+            launcher | mix)
+                # mix: the combined picture templates; ones the user added stay
+                mkdir -p "$ADDON/$name"
+                cp -r "$file/." "$ADDON/$name/"
                 continue
                 ;;
             anyps5.conf) [ -e "$ADDON/anyps5.conf" ] && continue ;;

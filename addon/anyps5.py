@@ -40,6 +40,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import emulators  # noqa: E402
 import kyty_settings  # noqa: E402
+import mix  # noqa: E402
 import power  # noqa: E402
 import scraper  # noqa: E402
 
@@ -698,6 +699,41 @@ def game_title(path):
     return read_metadata(files, fallback)[0] if files else fallback
 
 
+def mix_templates():
+    """{name: folder}: the templates that come with the add-on, and any added to its mix folder."""
+    return mix.templates(HOME / "mix")
+
+
+def default_mix(settings=None):
+    """The combined picture template chosen in the settings, or "none"."""
+    wanted = (settings or scraper_settings()).get("MIX", "Playstation 5")
+    templates = mix_templates()
+    if wanted == "none" or not templates:
+        return "none"
+    return wanted if wanted in templates else next(iter(templates))
+
+
+def make_mix(entry, name):
+    """Draws the combined picture for a game list entry from its artwork. Returns the gamelist path, or ''."""
+    folder = mix_templates().get(name)
+    if folder is None:
+        return ""
+    pictures = {}
+    for kind, field in (("fanart", "fanart"), ("screenshot", "image"), ("box", "thumbnail"),
+                        ("logo", "marquee"), ("disc", "cartridge")):
+        value = (entry.findtext(field) or "").strip()
+        file = (ROMS / value).resolve() if value.startswith("./") else Path(value)
+        if value and file.is_file():
+            pictures[kind] = file
+    stem = Path(entry.findtext("path") or "game").stem
+    target = ROMS / "images" / f"{stem}-mix.png"
+    try:
+        made = mix.render(folder, pictures, target)
+    except (OSError, ValueError, ImportError, ET.ParseError):
+        made = False
+    return f"./images/{target.name}" if made else ""
+
+
 def current_artwork(path):
     """{gamelist field: file} for the artwork a game has now."""
     try:
@@ -706,11 +742,11 @@ def current_artwork(path):
         return {}
     entry = next((g for g in root.findall("game") if g.findtext("path") == f"./{path.name}"), None)
     found = {}
-    for slot in scraper.SLOTS if entry is not None else ():
-        value = (entry.findtext(slot[0]) or "").strip()
+    for field in [slot[0] for slot in scraper.SLOTS] + ["mix"] if entry is not None else ():
+        value = (entry.findtext(field) or "").strip()
         file = (ROMS / value).resolve() if value.startswith("./") else Path(value)
         if value and file.is_file():
-            found[slot[0]] = str(file)
+            found[field] = str(file)
     return found
 
 
@@ -718,7 +754,11 @@ def scrape(games, report=None, title=None, choose=None):
     """Gets artwork and details for games. With choose(title, choices), the artwork is picked for each game.
     Returns (lines to show, {site: problem})."""
     report = report or Report()
-    finder = scraper.Scraper(scraper_settings(), report, HOME)
+    settings = scraper_settings()
+    finder = scraper.Scraper(settings, report, HOME)
+    templates, default = mix_templates(), default_mix(settings)
+    # the default template first, so it is the one ticked
+    mixes = [(name, mix.sample(folder)) for name, folder in sorted(templates.items(), key=lambda t: t[0] != default)]
     if not finder.sites:
         raise AddonError("No site is ready to use. Open the scraper settings first.")
     lines = []
@@ -729,10 +769,12 @@ def scrape(games, report=None, title=None, choose=None):
         if not sources:
             lines.append(f"{name}: not found")
             continue
-        media = finder.media(found, ROMS, path.stem, name, choose, current_artwork(path) if choose else None)
+        media = finder.media(found, ROMS, path.stem, name, choose, current_artwork(path) if choose else None,
+                             mixes if choose else ())
         if media is None:
             lines.append(f"{name}: skipped")
             continue
+        template = media.pop("_mix", None) if choose else default
         # read again for every game, so a cancelled run keeps what it finished
         with gamelist_lock():
             add_to_gamelist(path, name)
@@ -747,6 +789,16 @@ def scrape(games, report=None, title=None, choose=None):
                 # pictures the user chose elsewhere stay, unless they picked a new one here
                 if field not in media or not item.text or own or choose:
                     item.text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(value))
+            if template and template != "none":
+                made = make_mix(entry, template)
+                if made:
+                    item = entry.find("mix")
+                    if item is None:
+                        item = ET.SubElement(entry, "mix")
+                    item.text = made
+                    media["mix"] = made
+            elif template == "none" and choose and entry.find("mix") is not None:
+                entry.remove(entry.find("mix"))
             write_gamelist(root)
         lines.append(f"{name}: {', '.join(sources)}" + (f" ({len(media)} pictures saved)" if media
                                                        else " (details only, no new pictures)"))

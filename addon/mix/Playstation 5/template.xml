@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<data>
+     <infos>
+    <author>rmach89</author>
+    <description>Sony Playstation 5
+		set region to true in the .xml file to activate country flags</description>
+
+    </infos>
+    <element>
+        <name>Sony Playstation 5</name>
+        <sample>sample_mix_ps5.png</sample>
+        <box>true</box>
+        <marquee>true</marquee>
+	<region>false</region>
+        <add_black_borders>false</add_black_borders>
+        <screenshot-first>false</screenshot-first>
+        
+	<custom_background_width>745</custom_background_width>
+        <custom_background_height>497</custom_background_height>
+        
+	<custom_screenshot_x>20</custom_screenshot_x>
+        <custom_screenshot_y>0</custom_screenshot_y>
+        <custom_screenshot_width>720</custom_screenshot_width>
+        <custom_screenshot_height>425</custom_screenshot_height>
+
+        <custom_fanart_x>20</custom_fanart_x>
+        <custom_fanart_y>0</custom_fanart_y>
+        <custom_fanart_width>720</custom_fanart_width>
+        <custom_fanart_height>425</custom_fanart_height>
+
+	 <custom_boxart_x>15</custom_boxart_x>
+        <custom_boxart_y>182</custom_boxart_y>
+        <custom_boxart_width>331</custom_boxart_width>
+        <custom_boxart_height>310</custom_boxart_height>
+	
+	<custom_marquee_x>390</custom_marquee_x>
+        <custom_marquee_y>20</custom_marquee_y>
+        <custom_marquee_width>350</custom_marquee_width>
+        <custom_marquee_height>150</custom_marquee_height>
+	
+	<custom_cartridge_x>130</custom_cartridge_x>
+        <custom_cartridge_y>332</custom_cartridge_y>
+        <custom_cartridge_width>150</custom_cartridge_width>
+        <custom_cartridge_height>150</custom_cartridge_height>
+		
+		<layer1>screenshot</layer1>
+<item fanart="standard">
+        <!-- 	<layer1>background.png</layer1>   -->
+        <custom_fanart_x>20</custom_fanart_x>
+        <custom_fanart_y>0</custom_fanart_y>
+        <custom_fanart_width>720</custom_fanart_width>
+        <custom_fanart_height>425</custom_fanart_height>
+        <layer1>fanart</layer1>
+</item>
+<item fanart="steam">
+        <!-- 	<layer1>background.png</layer1>   -->
+        <custom_fanart_x>20</custom_fanart_x>
+        <custom_fanart_y>0</custom_fanart_y>
+        <custom_fanart_width>720</custom_fanart_width>
+        <custom_fanart_height>425</custom_fanart_height>
+        <layer1>fanart</layer1>
+</item>
+		<layer2>foreground_ps5.png</layer2>
+		<layer3>boxart</layer3>
+		<layer4>marquee</layer4>
+		<layer5>cartridge</layer5>
+		<layer6></layer6>
+    
+		<region>false</region>
+		
+		<custom_region1_x>674</custom_region1_x>
+        <custom_region1_y>2</custom_region1_y>
+        <custom_region1_width>70</custom_region1_width>
+        <custom_region1_height>70</custom_region1_height>
+
+		<custom_region2_x>674</custom_region2_x>
+        <custom_region2_y>73</custom_region2_y>
+        <custom_region2_width>70</custom_region2_width>
+        <custom_region2_height>70</custom_region2_height>
+		
+		<layer9>region1</layer9>
+		<layer10>region2</layer10>
+		
+		<category>Sony,Console,Playstation 5,rmach89</category>
+</element>				
+</data>

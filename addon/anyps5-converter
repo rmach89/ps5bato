@@ -402,6 +402,10 @@ def scraper_accounts():
     fields.append("--field=Box in the game list:CB")
     values.append("!".join(("^" if value == settings.get("BOX", "front") else "") + label
                            for label, value in boxes.items()))
+    mixes = [*anyps5.mix_templates(), "None"]
+    current_mix = anyps5.default_mix(settings)
+    fields.append("--field=Combined picture:CB")
+    values.append("!".join(("^" if name.lower() == current_mix.lower() else "") + name for name in mixes))
     for key, title in keys:
         secret = key in anyps5.scraper.SECRETS
         fields.append(f"--field={title}{' (saved, leave empty to keep)' if secret and settings.get(key) else ''}"
@@ -415,13 +419,14 @@ def scraper_accounts():
         return
     lines = answer.split("\t")
     count = len(anyps5.scraper.SITES)
-    if len(lines) < count + 2 + len(keys):
+    if len(lines) < count + 3 + len(keys):
         show("Nothing was saved", "The form could not be read.", "dialog-warning")
         return
     changes = {"SITES": ",".join(name for name, on in zip(anyps5.scraper.SITES, lines) if on == "TRUE") or "none",
                "VIDEOS": "yes" if lines[count] == "TRUE" else "no",
-               "BOX": boxes.get(lines[count + 1], "front")}
-    for (key, _), value in zip(keys, lines[count + 2:]):
+               "BOX": boxes.get(lines[count + 1], "front"),
+               "MIX": "none" if lines[count + 2] == "None" else lines[count + 2]}
+    for (key, _), value in zip(keys, lines[count + 3:]):
         if value.strip() or key not in anyps5.scraper.SECRETS:
             changes[key] = value
     settings.save(changes)

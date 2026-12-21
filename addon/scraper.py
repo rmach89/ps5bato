@@ -27,13 +27,14 @@ SITES = {"screenscraper": "ScreenScraper", "launchbox": "LaunchBox", "igdb": "IG
 SCREENSCRAPER_PS5, IGDB_PS5, THEGAMESDB_PS5, LAUNCHBOX_PS5 = 284, 167, 4980, "Sony Playstation 5"
 SECRETS = {"SS_DEVID", "SS_DEVPASSWORD", "SS_PASSWORD", "IGDB_SECRET", "TGDB_KEY"}
 DETAILS = ("desc", "rating", "releasedate", "developer", "publisher", "genre", "players")
-PICTURES = ("screenshot", "box", "boxback", "box3d", "logo", "fanart", "titleshot")
+PICTURES = ("screenshot", "box", "boxback", "box3d", "logo", "fanart", "titleshot", "disc")
 # What EmulationStation can show, and the kinds of artwork each can take:
 # (gamelist field, name in the windows, kinds, file name ending)
 SLOTS = (("image", "Picture", ("screenshot", "box"), "image"), ("thumbnail", "Box front", ("box",), "thumb"),
          ("boxback", "Box back", ("boxback",), "boxback"), ("boxart", "3D box", ("box3d",), "box3d"),
          ("marquee", "Logo", ("logo",), "marquee"), ("fanart", "Fan art", ("fanart",), "fanart"),
-         ("titleshot", "Title screen", ("titleshot",), "titleshot"), ("video", "Video", ("video",), "video"))
+         ("titleshot", "Title screen", ("titleshot",), "titleshot"), ("cartridge", "Disc", ("disc",), "disc"),
+         ("video", "Video", ("video",), "video"))
 PER_KIND = 4  # pictures of one kind offered from one site
 
 
@@ -219,7 +220,8 @@ class ScreenScraper:
         found["pictures"] = []
         for name, types in (("screenshot", ("ss",)), ("box", ("box-2D",)), ("boxback", ("box-2D-back",)),
                             ("box3d", ("box-3D",)), ("logo", ("wheel-hd", "wheel")), ("fanart", ("fanart",)),
-                            ("titleshot", ("sstitle",)), ("video", ("video-normalized", "video"))):
+                            ("titleshot", ("sstitle",)), ("disc", ("support-2D",)),
+                            ("video", ("video-normalized", "video"))):
             urls = list(dict.fromkeys(m["url"] for kind in types for m in media if m.get("type") == kind and m.get("url")))
             found["pictures"] += [(name, url) for url in urls[:1 if name == "video" else PER_KIND]]
         return found
@@ -230,7 +232,7 @@ class LaunchBox:
     KINDS = {"Box - Front": "box", "Box - Front - Reconstructed": "box", "Fanart - Box - Front": "box",
              "Box - Back": "boxback", "Box - Back - Reconstructed": "boxback", "Box - 3D": "box3d",
              "Screenshot - Gameplay": "screenshot", "Screenshot - Game Title": "titleshot",
-             "Clear Logo": "logo", "Fanart - Background": "fanart"}
+             "Clear Logo": "logo", "Fanart - Background": "fanart", "Disc": "disc"}
 
     def __init__(self, settings, report, folder):
         # every picture of each kind now, so the index file got a new name
@@ -489,9 +491,11 @@ class Scraper:
                         offers.append((slot, picture))
         return offers
 
-    def media(self, found, roms, stem, title, choose=None, current=None):
+    def media(self, found, roms, stem, title, choose=None, current=None, mixes=()):
         """Downloads the artwork. With choose, every picture the sites have is shown first, and only the chosen
         ones are kept; artwork the game already has stays unless something else is chosen for its place.
+        mixes: [(template name, its sample picture)] offered as the combined picture, the default first; the one
+        chosen comes back as "_mix" ("none" for none).
         Returns {gamelist field: path} for the places that changed, or None when the game was skipped."""
         offers = self.offers(found)
         if choose is None:
@@ -529,6 +533,15 @@ class Scraper:
                     if slot[0] == "video" or files.get(url):
                         choices.append({"field": slot[0], "label": slot[1], "site": picture["site"],
                                         "file": str(files[url]) if slot[0] != "video" else "", "url": url})
+            for name, picture in mixes:
+                choices.append({"field": "mix", "label": "Combined picture", "site": name,
+                                "file": str(picture or ""), "url": "", "mix": name})
+            if mixes:
+                if current and current.get("mix"):
+                    choices.append({"field": "mix", "label": "Combined picture", "site": "Keep the current one",
+                                    "file": current["mix"], "url": ""})
+                choices.append({"field": "mix", "label": "Combined picture", "site": "None", "file": "",
+                                "url": "", "mix": "none"})
             if not choices:
                 return {}
             chosen = choose(title, choices)
@@ -540,6 +553,9 @@ class Scraper:
                 if choice["field"] in done:
                     continue  # one per place: the first ticked
                 done.add(choice["field"])
+                if choice.get("mix"):
+                    saved["_mix"] = choice["mix"]
+                    continue
                 if not choice["url"]:
                     continue  # kept as it is
                 slot = next(slot for slot in self.slots if slot[0] == choice["field"])

@@ -154,6 +154,10 @@ it by itself to search for another name. The game's own pictures (its background
 are offered too, as *From the game*, so a game no site knows yet still gets artwork. Disc pictures are saved as the
 game's cartridge.
 
+**Kid mode:** each game is marked as a kid game, or not, from the age rating in its own details: rated 10 or younger
+shows in EmulationStation's Kid mode, anything older does not. This happens when the converter opens and at each boot,
+once per game, so changing a game's *Kidgame* in EmulationStation's metadata editor is kept.
+
 You can pick the artwork yourself: for each game, a window shows every picture the sites have, with a preview and
 where it comes from, so you can take the box front from one site and the box back from another. You choose for each
 place EmulationStation can show: picture, box front, box back, 3D box, logo, fan art, title screen, disc and video. The

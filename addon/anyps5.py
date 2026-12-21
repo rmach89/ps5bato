@@ -607,6 +607,10 @@ def tidy_games():
             if {item.tag for item in entry} == {"path", "hidden"} and "/" in key[2:] and not (ROMS / key).exists():
                 root.remove(entry)
             wanted.discard(key)
+            # games are marked for Kid mode from their age rating, once; changes made in EmulationStation stay
+            if key.endswith(".ps5") and "/" not in key[2:]:
+                with contextlib.suppress(OSError):
+                    mark_kid_game(entry, ROMS / key[2:])
             # a game with a combined picture shows it, also when it was made before that was the rule
             made = (entry.findtext("mix") or "").strip()
             if made.endswith("-mix.png") and (ROMS / made).is_file() and (entry.findtext("image") or "") != made:
@@ -773,6 +777,36 @@ def current_artwork(path):
     return found
 
 
+KID_AGE = 10  # rated for this age or younger: shown in EmulationStation's Kid mode
+
+
+def age_level(path):
+    """The age the game is rated for, from its own details (sce_sys/param.json ageLevel), or None."""
+    for folder in (path / "app0", path, *([game_files(path)] if path.is_dir() and game_files(path) else [])):
+        try:
+            level = json.loads((folder / "sce_sys/param.json").read_text(encoding="utf-8-sig")).get("ageLevel")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if isinstance(level, dict):
+            level = level.get("default", level.get("US", max((v for v in level.values() if isinstance(v, int)),
+                                                              default=None)))
+        if isinstance(level, int) and not isinstance(level, bool) and 0 <= level <= 21:
+            return level
+    return None
+
+
+def mark_kid_game(entry, path):
+    """Sets the entry's kidgame from the game's age rating, unless the person set it themselves. Returns whether it
+    changed."""
+    if entry.find("kidgame") is not None:
+        return False
+    level = age_level(path)
+    if level is None:
+        return False
+    ET.SubElement(entry, "kidgame").text = "true" if level <= KID_AGE else "false"
+    return True
+
+
 def game_id(path):
     """The game's ID (PPSA01234), from its own details or else from its name."""
     for folder in (path / "app0", path):
@@ -843,6 +877,7 @@ def scrape(games, report=None, title=None, choose=None):
                 # pictures the user chose elsewhere stay, unless they picked a new one here
                 if field not in media or not item.text or own or choose:
                     item.text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(value))
+            mark_kid_game(entry, path)
             if template and template != "none":
                 made = make_mix(entry, template)
                 if made:

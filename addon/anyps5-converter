@@ -147,10 +147,6 @@ def convert(folder, relink=True):
     anyps5.refresh_game_list()
 
 
-def choose_and_add():
-    choose_and_convert(relink=False)
-
-
 def choose_and_convert(relink=True):
     start = anyps5.USERDATA / "roms"
     code, folder = yad("--file", "--directory", "--width=900", "--height=600", f"--filename={start}/",
@@ -467,7 +463,6 @@ def window_style():
 
 ACTIONS = {
     "Convert a game folder": choose_and_convert,
-    "Add a game without converting (for the emulators)": choose_and_add,
     "Convert games again": reconvert,
     "Get artwork and details for my games": scrape,
     "Artwork sites and logins": scraper_accounts,

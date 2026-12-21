@@ -38,8 +38,9 @@ converter, which updates the add-on too.
 ## Play
 
 1. Press F1, then Applications > batocera.linux > AnyPS5 converter.
-2. Choose **Convert a game folder**, or **Add a game without converting** to use it with the emulators only.
-   Pick the folder with `eboot.bin`. Games on the same drive are linked, so they take no extra space.
+2. Choose **Convert a game folder** and pick the folder with `eboot.bin`. Games on the same drive are linked, so
+   they take no extra space. To play a game in the emulators without converting it, just put its folder in
+   `/userdata/roms/ps5`; it is added to the list at the next boot or when the converter opens.
 3. Close the file manager. The game is under PlayStation 5. A converted game is saved as `Title [ID] AnyPS5.ps5` and
    listed as "Title (AnyPS5)", so it stays apart from the game folder itself, which can be in the list too. When the
    conversion is done you can type another name for the list; you can also rename the folder or change the name later

@@ -10,6 +10,7 @@ import os
 import random
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,7 @@ import time
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import anyps5  # noqa: E402
+import pad  # noqa: E402
 
 ICON = str(anyps5.HOME / "anyps5.png")
 # Started under this name, so Batocera's window manager matches the windows to anyps5-converter.desktop and shows
@@ -40,12 +42,58 @@ def logo():
     return target
 
 
+BUTTONS = anyps5.HOME / "buttons"
+
+
+def symbol(label, code):
+    """The PlayStation symbol for a window button: Cross goes ahead, Square closes, Circle cancels, Triangle does
+    the window's extra thing."""
+    if label.lower() == "close":
+        return "square"
+    return {"0": "cross", "1": "circle"}.get(code, "triangle")
+
+
+def playstation(arguments):
+    """The arguments with each button given its PlayStation symbol and a shortcut letter of its own, which the
+    controller presses. Returns (arguments, {symbol: letter})."""
+    result, letters, used = [], {}, set()
+    for argument in arguments:
+        if argument.startswith("--button=") and "!" not in argument:
+            label, _, code = argument[len("--button="):].rpartition(":")
+            name = symbol(label, code)
+            position = next((i for i, c in enumerate(label) if c.isascii() and c.isalpha()
+                             and c.lower() not in used), None)
+            if position is not None:
+                used.add(label[position].lower())
+                letters.setdefault(name, label[position].lower())
+                label = label[:position] + "_" + label[position:]
+            icon = BUTTONS / f"{name}.png"
+            argument = f"--button={label}!{icon}:{code}" if icon.is_file() else f"--button={label}:{code}"
+        result.append(argument)
+    return result, letters
+
+
+@contextlib.contextmanager
+def controller(letters):
+    """While a window is open, the controller presses its buttons."""
+    before = dict(pad.SYMBOLS)
+    pad.SYMBOLS.clear()
+    pad.SYMBOLS.update(letters)
+    try:
+        yield
+    finally:
+        pad.SYMBOLS.clear()
+        pad.SYMBOLS.update(before)
+
+
 def yad(*arguments, text=None):
     """A yad window, with the AnyPS5 logo unless it has its own picture."""
     if not any(argument.startswith("--image=") for argument in arguments):
         arguments = (f"--image={logo()}", *arguments)
-    result = subprocess.run([*BASE, *arguments], executable=YAD, input=text, text=True, stdout=subprocess.PIPE,
-                            check=False)
+    arguments, letters = playstation(arguments)
+    with controller(letters):
+        result = subprocess.run([*BASE, *arguments], executable=YAD, input=text, text=True, stdout=subprocess.PIPE,
+                                check=False)
     return result.returncode, result.stdout.strip("\n")
 
 
@@ -139,7 +187,13 @@ def yad_staying(arguments, place=None):
         base.remove("--center")
         arguments = [a for a in arguments if not a.startswith(("--width=", "--height="))]
         arguments += [f"--posx={place[0]}", f"--posy={place[1]}", f"--width={place[2]}", f"--height={place[3]}"]
-    process = subprocess.Popen([*base, *arguments], executable=YAD, stdout=subprocess.PIPE, text=True)
+    arguments, letters = playstation(arguments)
+    with controller(letters):
+        return watch_place(subprocess.Popen([*base, *arguments], executable=YAD, stdout=subprocess.PIPE, text=True),
+                           place)
+
+
+def watch_place(process, place):
     last = place
     output = []
     reader = threading.Thread(target=lambda: output.append(process.stdout.read()), daemon=True)
@@ -170,9 +224,11 @@ class Window(anyps5.Report):
     """A yad progress window; closing it or pressing Cancel stops the work."""
 
     def __init__(self, heading):
-        self.process = subprocess.Popen(
-            [*BASE, f"--image={logo()}", "--progress", "--width=620", "--auto-close", "--button=Cancel:1",
-             f"--text=<b>{html.escape(heading)}</b>"], executable=YAD, stdin=subprocess.PIPE, text=True)
+        arguments, letters = playstation([f"--image={logo()}", "--progress", "--width=620", "--auto-close",
+                                          "--button=Cancel:1", f"--text=<b>{html.escape(heading)}</b>"])
+        self.controller = controller(letters)
+        self.controller.__enter__()
+        self.process = subprocess.Popen([*BASE, *arguments], executable=YAD, stdin=subprocess.PIPE, text=True)
         self.last = -1
         self.text = ""
 
@@ -207,6 +263,7 @@ class Window(anyps5.Report):
         if self.process.poll() is None:
             self.process.terminate()
         self.process.wait()
+        self.controller.__exit__(None, None, None)
         try:
             self.process.stdin.close()
         except OSError:
@@ -784,16 +841,22 @@ def side_by_side_menu(rows):
         return None
     key = str(random.randint(10000, 2 ** 31 - 1))
     plug = ["yad", f"--plug={key}"]
-    left = right = None
+    left = right = menu_controller = None
     try:
         left = subprocess.Popen([*plug, "--tabnum=1", "--picture", f"--filename={picture}", "--size=orig"],
                                 env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         right = subprocess.Popen([*plug, "--tabnum=2", "--list", "--no-headers", "--separator=", "--column=Action",
                                   "--text=Convert decrypted PS5 games so they run on this PC.", *rows],
                                  env=environment, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        buttons, _ = playstation(["--button=Close:1", "--button=Open:0"])
         window = subprocess.Popen([*BASE, "--paned", f"--key={key}", "--orient=hor", "--splitter=290", "--width=920",
-                                   "--height=500", "--button=Close:1", "--button=Open:0"],
+                                   "--height=500", *buttons],
                                   executable=YAD, env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # the list is a window inside the window, where the buttons' letters do not reach: yad closes on these
+        # signals as if Open (SIGUSR1) or Close (SIGUSR2) were pressed
+        menu_controller = controller({"cross": lambda: window.send_signal(signal.SIGUSR1),
+                                      "square": lambda: window.send_signal(signal.SIGUSR2)})
+        menu_controller.__enter__()
         # the window waits for both halves to end, so they are collected as soon as they do
         while window.poll() is None:
             left.poll()
@@ -809,6 +872,8 @@ def side_by_side_menu(rows):
         for process in (left, right):
             if process is not None and process.poll() is None:
                 process.kill()
+        if menu_controller is not None:
+            menu_controller.__exit__(None, None, None)
 
 
 def heading():
@@ -872,6 +937,7 @@ def main():
         os.environ.update(environment)
         os.environ.pop("WAYLAND_DISPLAY", None)
     style_windows()
+    pad.start()
     if len(sys.argv) > 1:
         convert(sys.argv[1])
         return

@@ -104,6 +104,13 @@ places. A theme's own PS5 artwork is never replaced. After installing a theme, c
 **Add PS5 artwork to my themes**, or restart. Replace the `ps5-*` files in `/userdata/system/add-ons/ps5` to use
 other pictures.
 
+## Controllers
+
+The converter's windows work with a controller. Each button shows its PlayStation symbol: **Cross** goes ahead
+(Open, OK, Save, Send), **Circle** cancels, **Square** closes, and **Triangle** does the window's other thing
+(Check all, Send to the developer). The D-pad or the left stick moves, L1 and R1 go to the previous or next part of
+a window, and Options ticks or unticks a box. The keyboard and mouse work as before.
+
 ## Sending a log
 
 **Show the last game log** has **Send to the developer**. It asks what happened, then shows everything that will be

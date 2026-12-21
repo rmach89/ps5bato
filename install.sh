@@ -61,7 +61,7 @@ copy_files() {
         name=$(basename "$file")
         case "$name" in
             service) continue ;;
-            launcher | mix)
+            launcher | mix | buttons)
                 # mix: the combined picture templates; ones the user added stay
                 mkdir -p "$ADDON/$name"
                 cp -r "$file/." "$ADDON/$name/"

@@ -61,6 +61,7 @@ class Window(anyps5.Report):
             [*BASE, f"--image={logo()}", "--progress", "--width=620", "--auto-close", "--button=Cancel:1",
              f"--text=<b>{html.escape(heading)}</b>"], stdin=subprocess.PIPE, text=True)
         self.last = -1
+        self.text = ""
 
     def send(self, line):
         try:
@@ -70,13 +71,20 @@ class Window(anyps5.Report):
             raise anyps5.Cancelled from None
 
     def message(self, text):
-        self.send("# " + " ".join(text.split()))
+        self.text = " ".join(text.split())
+        self.show_text()
 
     def percent(self, value):
         value = min(int(value), 99)
         if value != self.last:
             self.last = value
             self.send(str(value))
+            self.show_text()
+
+    def show_text(self):
+        """The step and how far it has got, on the bar."""
+        done = f"{max(self.last, 0)}%"
+        self.send(f"# {self.text}: {done}" if self.text else f"# {done}")
 
     def check(self):
         if self.process.poll() is not None:

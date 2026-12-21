@@ -32,7 +32,9 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import time
+import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -1542,53 +1544,72 @@ def is_newer(version, current):
     return new.group(1) > old.group(1) if new else version_key(version) > version_key(current)
 
 
-UPDATE_CHECK_AGE = 6 * 3600
+def ask_quickly(urls, record):
+    """{url: body} for GitHub addresses, asked together. Each answer is remembered with its ETag, and GitHub does
+    not count a request whose answer has not changed against its limit, so this can run every time the window
+    opens. A request that fails gives the remembered answer."""
+    try:
+        saved = json.loads(record.read_text())
+        saved = saved if isinstance(saved.get("answers"), dict) else {"answers": {}}
+    except (OSError, ValueError, AttributeError):
+        saved = {"answers": {}}
+    answers = saved["answers"]
+    found = {}
 
+    def ask(url, accept):
+        old = answers.get(url) or {}
+        headers = {"User-Agent": "anyps5-batocera", "Accept": accept}
+        if old.get("etag"):
+            headers["If-None-Match"] = old["etag"]
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=5) as response:
+                body = response.read(2 * 1024 * 1024).decode("utf-8", "replace")
+                answers[url] = {"etag": response.headers.get("ETag", ""), "body": body}
+                found[url] = body
+        except urllib.error.HTTPError as error:
+            if error.code == 304 and "body" in old:
+                found[url] = old["body"]
+            elif "body" in old:
+                found[url] = old["body"]
+        except OSError:
+            if "body" in old:
+                found[url] = old["body"]
 
-def quick_get(url, accept="application/vnd.github+json"):
-    """A short GitHub request for the update check, which must not hold up the window."""
-    request = urllib.request.Request(url, headers={"User-Agent": "anyps5-batocera", "Accept": accept})
-    with urllib.request.urlopen(request, timeout=5) as response:
-        return response.read().decode("utf-8", "replace")
+    threads = [threading.Thread(target=ask, args=item, daemon=True) for item in urls]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=8)
+    with contextlib.suppress(OSError):
+        temporary = record.with_suffix(".new")
+        temporary.write_text(json.dumps({"answers": {url: answers[url] for url, _ in urls if url in answers}}))
+        os.replace(temporary, record)
+    return found
 
 
 def latest_versions():
-    """The newest add-on commit, AnyPS5 and emulator versions. Asked at most every 6 hours, as GitHub limits
-    how often a computer may ask."""
-    record = HOME / ".update-check.json"
-    # anything installed since the last check makes it out of date, so a finished update is seen at once
-    changed = 0.0
-    for path in (HOME / ".commit", RUNTIME / "VERSION", *EMULATORS_DIR.glob("*/.anyps5-addon.json")):
-        with contextlib.suppress(OSError):
-            changed = max(changed, path.stat().st_mtime)
-    try:
-        cached = json.loads(record.read_text())
-        if (cached.get("channel") == channel() and time.time() - cached.get("checked", 0) < UPDATE_CHECK_AGE
-                and cached.get("checked", 0) > changed):
-            return cached["latest"]
-    except (OSError, ValueError, KeyError, AttributeError):
-        pass
+    """The newest add-on commit, AnyPS5 and emulator versions, asked every time."""
+    commit_url = f"https://api.github.com/repos/{NIGHTLY_REPO}/commits/main"
+    nightly_url = f"https://api.github.com/repos/{NIGHTLY_REPO}/releases?per_page=30"
+    anyps5_url = LATEST_API.format(REPO) if channel() == "stable" else nightly_url
+    emulator_urls = {key: LATEST_API.format(emulator.repo) for key, emulator in emulators.EMULATORS.items()}
+    json_type = "application/vnd.github+json"
+    found = ask_quickly([(commit_url, "application/vnd.github.sha"), (anyps5_url, json_type),
+                         *((url, json_type) for url in emulator_urls.values())], HOME / ".update-check.json")
     latest = {}
-    with contextlib.suppress(OSError, ValueError, AddonError):
-        commit = quick_get(f"https://api.github.com/repos/{NIGHTLY_REPO}/commits/main",
-                           "application/vnd.github.sha").strip()
-        if re.fullmatch(r"[0-9a-f]{40}", commit):
-            latest["addon"] = commit
-    with contextlib.suppress(OSError, ValueError, AddonError):
+    commit = (found.get(commit_url) or "").strip()
+    if re.fullmatch(r"[0-9a-f]{40}", commit):
+        latest["addon"] = commit
+    with contextlib.suppress(ValueError, KeyError, TypeError, AttributeError):
+        answer = json.loads(found[anyps5_url])
         if channel() == "stable":
-            latest["anyps5"] = json.loads(quick_get(LATEST_API.format(REPO)))["tag_name"]
+            latest["anyps5"] = answer["tag_name"]
         else:
-            tags = [release.get("tag_name") or "" for release in json.loads(
-                quick_get(f"https://api.github.com/repos/{NIGHTLY_REPO}/releases?per_page=30"))
-                if not release.get("draft")]
-            builds = [NIGHTLY.fullmatch(tag) for tag in tags]
+            builds = [NIGHTLY.fullmatch(r.get("tag_name") or "") for r in answer if not r.get("draft")]
             latest["anyps5"] = max((b for b in builds if b), key=lambda b: b.group(1)).group(0)
-    for key, emulator in emulators.EMULATORS.items():
-        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
-            latest[key] = json.loads(quick_get(LATEST_API.format(emulator.repo)))["tag_name"]
-    if latest:
-        with contextlib.suppress(OSError):
-            record.write_text(json.dumps({"checked": time.time(), "channel": channel(), "latest": latest}))
+    for key, url in emulator_urls.items():
+        with contextlib.suppress(ValueError, KeyError, TypeError):
+            latest[key] = json.loads(found[url])["tag_name"]
     return latest
 
 

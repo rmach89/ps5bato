@@ -86,7 +86,7 @@ makes its windows dark or light; the default follows Batocera.
 At each boot the service looks for new official releases of all four, checks them, and converts your games again
 when AnyPS5 changed. **Update AnyPS5 and the emulators** in the AnyPS5 converter does the same straight away, and updates PS5 on
 Batocera itself. The converter shows **Update available** under its version when any of them has a newer version
-(it asks GitHub at most every 6 hours).
+(it asks GitHub each time it opens; unchanged answers do not count against GitHub's limit).
 
 **Stable or nightly AnyPS5:** the default is the project's official releases. *Switch AnyPS5 between stable and
 nightly* in the AnyPS5 converter changes to builds of the newest source, which this repository makes every night

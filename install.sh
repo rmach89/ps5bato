@@ -114,7 +114,11 @@ install() {
 
     # the service was called anyps5 before
     if [ -f "$SERVICES/anyps5" ]; then
-        batocera-services stop anyps5 || true
+        # only stopped while its add-on folder is still there; a moved one was stopped before the move
+        if grep -q "$ADDON/" "$SERVICES/anyps5" || [ -f /userdata/system/add-ons/anyps5/anyps5.py ] \
+            || [ -f /userdata/system/anyps5/anyps5.py ]; then
+            batocera-services stop anyps5 >/dev/null 2>&1 || true
+        fi
         batocera-services disable anyps5 || true
         rm -f "$SERVICES/anyps5"
     fi

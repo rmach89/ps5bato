@@ -69,6 +69,8 @@ copy_files() {
                 ;;
             anyps5.conf) [ -e "$ADDON/anyps5.conf" ] && continue ;;
         esac
+        # nothing else comes as a folder; a stray one such as __pycache__ is left out
+        [ -d "$file" ] && continue
         cp "$file" "$ADDON/$name"
     done
     chmod 755 "$ADDON/anyps5.py" "$ADDON/anyps5-converter"

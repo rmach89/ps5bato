@@ -48,6 +48,110 @@ def yad(*arguments, text=None):
     return result.returncode, result.stdout.strip("\n")
 
 
+def window_place(pid):
+    """(x, y, width, height) of the window of process pid, read from X11 (where every window here is shown).
+    None when it cannot be read."""
+    import ctypes
+    import ctypes.util
+
+    name = ctypes.util.find_library("X11")
+    if not name:
+        return None
+    x = ctypes.cdll.LoadLibrary(name)
+    ulong, pointer = ctypes.c_ulong, ctypes.c_void_p
+    x.XOpenDisplay.restype = pointer
+    x.XOpenDisplay.argtypes = [ctypes.c_char_p]
+    x.XDefaultRootWindow.restype = ulong
+    x.XDefaultRootWindow.argtypes = [pointer]
+    x.XInternAtom.restype = ulong
+    x.XInternAtom.argtypes = [pointer, ctypes.c_char_p, ctypes.c_int]
+    x.XQueryTree.argtypes = [pointer, ulong, ctypes.POINTER(ulong), ctypes.POINTER(ulong),
+                             ctypes.POINTER(ctypes.POINTER(ulong)), ctypes.POINTER(ctypes.c_uint)]
+    x.XGetWindowProperty.argtypes = [pointer, ulong, ulong, ctypes.c_long, ctypes.c_long, ctypes.c_int, ulong,
+                                     ctypes.POINTER(ulong), ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ulong),
+                                     ctypes.POINTER(ulong), ctypes.POINTER(ctypes.POINTER(ctypes.c_ubyte))]
+    x.XGetGeometry.argtypes = [pointer, ulong, ctypes.POINTER(ulong), ctypes.POINTER(ctypes.c_int),
+                               ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_uint),
+                               ctypes.POINTER(ctypes.c_uint), ctypes.POINTER(ctypes.c_uint),
+                               ctypes.POINTER(ctypes.c_uint)]
+    x.XTranslateCoordinates.argtypes = [pointer, ulong, ulong, ctypes.c_int, ctypes.c_int,
+                                        ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int),
+                                        ctypes.POINTER(ulong)]
+    x.XFree.argtypes = [pointer]
+    x.XCloseDisplay.argtypes = [pointer]
+    display = x.XOpenDisplay(None)
+    if not display:
+        return None
+    try:
+        root = x.XDefaultRootWindow(display)
+        pid_atom = x.XInternAtom(display, b"_NET_WM_PID", 1)
+
+        def owner(window):
+            kind, form, count, after = ulong(), ctypes.c_int(), ulong(), ulong()
+            data = ctypes.POINTER(ctypes.c_ubyte)()
+            if x.XGetWindowProperty(display, window, pid_atom, 0, 1, 0, 0, ctypes.byref(kind), ctypes.byref(form),
+                                    ctypes.byref(count), ctypes.byref(after), ctypes.byref(data)) != 0 or not data:
+                return None
+            try:
+                return ctypes.cast(data, ctypes.POINTER(ulong))[0] if count.value else None
+            finally:
+                x.XFree(data)
+
+        def children(window):
+            parent, top, items, count = ulong(), ulong(), ctypes.POINTER(ulong)(), ctypes.c_uint()
+            if not x.XQueryTree(display, window, ctypes.byref(top), ctypes.byref(parent), ctypes.byref(items),
+                                ctypes.byref(count)):
+                return []
+            try:
+                return [items[i] for i in range(count.value)]
+            finally:
+                if items:
+                    x.XFree(items)
+
+        # top-level windows, and one level down for window managers that put a frame around them; GTK also
+        # keeps a tiny hidden window per program, so the biggest one is the dialog
+        best = None
+        for window in [w for top in children(root) for w in (top, *children(top))]:
+            if pid_atom and owner(window) == pid:
+                rest, gx, gy = ulong(), ctypes.c_int(), ctypes.c_int()
+                width, height, border, depth = ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint()
+                x.XGetGeometry(display, window, ctypes.byref(rest), ctypes.byref(gx), ctypes.byref(gy),
+                               ctypes.byref(width), ctypes.byref(height), ctypes.byref(border), ctypes.byref(depth))
+                left, top_y, child = ctypes.c_int(), ctypes.c_int(), ulong()
+                x.XTranslateCoordinates(display, window, root, 0, 0, ctypes.byref(left), ctypes.byref(top_y),
+                                        ctypes.byref(child))
+                if width.value > 50 and height.value > 50 and (
+                        best is None or width.value * height.value > best[2] * best[3]):
+                    best = (left.value, top_y.value, width.value, height.value)
+        return best
+    finally:
+        x.XCloseDisplay(display)
+
+
+def yad_staying(arguments, place=None):
+    """Like yad(), but shown at place (x, y, width, height) when given. Returns (code, output, place), where place
+    is where the window was when it closed, so the next window can open in the same spot."""
+    arguments = [f"--image={logo()}", *arguments]
+    base = list(BASE)
+    if place:
+        base.remove("--center")
+        arguments = [a for a in arguments if not a.startswith(("--width=", "--height="))]
+        arguments += [f"--posx={place[0]}", f"--posy={place[1]}", f"--width={place[2]}", f"--height={place[3]}"]
+    process = subprocess.Popen([*base, *arguments], executable=YAD, stdout=subprocess.PIPE, text=True)
+    last = place
+    output = []
+    reader = threading.Thread(target=lambda: output.append(process.stdout.read()), daemon=True)
+    reader.start()
+    while process.poll() is None:
+        try:
+            last = window_place(process.pid) or last
+        except (OSError, AttributeError, ValueError):
+            pass
+        time.sleep(0.25)
+    reader.join(timeout=5)
+    return process.returncode, "".join(output).strip("\n"), last
+
+
 def show(title, body, icon=None):
     """A message. icon is kept for callers; every window shows the AnyPS5 logo."""
     yad("--width=720", "--height=200", "--fixed", "--button=OK:0",
@@ -157,12 +261,15 @@ def choose_and_convert(relink=True):
 
 def pick_games(text, games, checked):
     """A checklist of (title, path) with a button that checks or unchecks them all. Returns the chosen paths."""
+    place = None
     while True:
         rows = [value for title, path in games for value in ("TRUE" if checked else "FALSE", title, str(path))]
         toggle = "Uncheck all" if checked else "Check all"
-        code, chosen = yad("--list", "--checklist", "--width=760", "--height=460", "--separator=", "--print-column=3",
-                           "--hide-column=3", "--column=:CHK", "--column=Game", "--column=Path", "--no-markup",
-                           f"--text={text}", f"--button={toggle}:2", "--button=Cancel:1", "--button=OK:0", *rows)
+        # the window opens again where it was, at the size it had
+        code, chosen, place = yad_staying(
+            ["--list", "--checklist", "--width=760", "--height=460", "--separator=", "--print-column=3",
+             "--hide-column=3", "--column=:CHK", "--column=Game", "--column=Path", "--no-markup",
+             f"--text={text}", f"--button={toggle}:2", "--button=Cancel:1", "--button=OK:0", *rows], place)
         if code == 2:
             checked = not checked
             continue

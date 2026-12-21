@@ -241,7 +241,10 @@ def read_metadata(game, fallback):
     return " ".join(title.split()) or fallback, re.sub(r"[^A-Za-z0-9_-]", "", title_id)
 
 
-CONVERTED_SUFFIX = ".anyps5.ps5"
+CONVERTED_SUFFIX = " AnyPS5.ps5"
+# what converted games were called for a short while
+DOTTED_SUFFIX = ".anyps5.ps5"
+NAMING = 3
 
 
 def safe_name(title, title_id, suffix=".ps5"):
@@ -480,7 +483,7 @@ def convert_game(folder, report=None, relink=True):
                 copy_resources(game, output / "app0", report)
                 report.check()
             (output / "anyps5-addon.json").write_text(json.dumps(
-                {"title": title, "titleId": title_id, "anyps5": runtime_version(), "toIntel": to_intel, "naming": 2},
+                {"title": title, "titleId": title_id, "anyps5": runtime_version(), "toIntel": to_intel, "naming": NAMING},
                 ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
             if is_our_link(final):
                 final.unlink()
@@ -556,7 +559,7 @@ def tidy_games():
     """Shows every game folder as one game with its name and icon. Nothing is moved or renamed.
 
     A folder gets a "<title> [<id>].ps5" link beside it, and the files inside it are hidden in the game list.
-    Converted games from before the .anyps5.ps5 names are renamed first. Returns whether the game list changed."""
+    Older converted games get their AnyPS5 name first. Returns whether the game list changed."""
     renamed = rename_converted() if ROMS.is_dir() else False
     with gamelist_lock():
         if not ROMS.is_dir():
@@ -1274,22 +1277,25 @@ def set_game_name(game_dir, name):
 
 
 def rename_converted():
-    """Gives games converted before the .anyps5.ps5 names their new name. Their artwork, saves and options go with
-    them; an emulator chosen for the old name stays with it, so the converted game starts in AnyPS5.
+    """Gives older converted games their "Title [ID] AnyPS5.ps5" name, once: a folder the user renames afterwards
+    keeps its name. Artwork, saves and options go with them. For games from before converted games had a name of
+    their own, an emulator chosen for the old name stays with it, so the converted game starts in AnyPS5.
     Returns whether anything was renamed."""
-    renamed = {}
+    renamed, whole = {}, set()
     for game in converted_games():
         details = game / "anyps5-addon.json"
         try:
             info = json.loads(details.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        # once only: a folder the user renamed afterwards keeps its name
-        if not isinstance(info, dict) or info.get("naming"):
+        if not isinstance(info, dict) or info.get("naming", 0) >= NAMING:
             continue
         target = game
-        if not game.name.lower().endswith(CONVERTED_SUFFIX):
+        if game.name.lower().endswith(DOTTED_SUFFIX):
+            target = game.with_name(game.name[:-len(DOTTED_SUFFIX)] + CONVERTED_SUFFIX)
+        elif not info.get("naming") and not game.name.lower().endswith(CONVERTED_SUFFIX.lower()):
             target = game.with_name(game.name[:-len(".ps5")] + CONVERTED_SUFFIX)
+        if target != game:
             if os.path.lexists(target):
                 continue
             try:
@@ -1297,9 +1303,12 @@ def rename_converted():
             except OSError:
                 continue
             renamed[game.name] = target.name
+            if info.get("naming"):
+                # it already was the converted game's own entry, emulator choice included
+                whole.add(game.name)
         with contextlib.suppress(OSError):
-            (target / "anyps5-addon.json").write_text(json.dumps({**info, "naming": 2}, ensure_ascii=False, indent=1)
-                                                      + "\n", encoding="utf-8")
+            (target / "anyps5-addon.json").write_text(json.dumps({**info, "naming": NAMING}, ensure_ascii=False,
+                                                                 indent=1) + "\n", encoding="utf-8")
     if not renamed:
         return False
     with gamelist_lock():
@@ -1321,7 +1330,8 @@ def rename_converted():
         for index, line in enumerate(lines):
             for old, new in renamed.items():
                 prefix = f'ps5["{old}"].'
-                if line.startswith(prefix) and not line.startswith((prefix + "emulator=", prefix + "core=")):
+                if line.startswith(prefix) and (old in whole
+                                                or not line.startswith((prefix + "emulator=", prefix + "core="))):
                     lines[index] = f'ps5["{new}"].' + line[len(prefix):]
         BATOCERA_CONF.write_text("".join(lines), encoding="utf-8")
     return True

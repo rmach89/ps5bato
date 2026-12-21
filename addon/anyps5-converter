@@ -469,7 +469,7 @@ ACTIONS = {
     "Show the last game log": show_log,
     "Check this computer": check,
     "Add PS5 artwork to my themes": artwork,
-    "Update AnyPS5 and the emulators": update,
+    "Update everything": update,
     "Switch AnyPS5 between stable and nightly": change_channel,
     "Go back to the previous AnyPS5": go_back,
     "Window style": window_style,

@@ -5,15 +5,16 @@
 #   curl -L https://github.com/rmach89/ps5bato/raw/refs/heads/main/install.sh | bash
 #   curl -L https://github.com/rmach89/ps5bato/raw/refs/heads/main/install.sh | bash -s -- --uninstall
 #
-# Installs to /userdata/system/add-ons/anyps5, adds a PlayStation 5 system to EmulationStation, and adds
+# Installs to /userdata/system/add-ons/ps5, adds a PlayStation 5 system to EmulationStation, and adds
 # the AnyPS5 converter and the emulators' own windows to F1 > Applications.
 # Games go in /userdata/roms/ps5. Running it again updates the add-on and keeps games, saves and settings.
 # Removing it keeps the games, the saves in /userdata/saves/ps5 and the PS5 options in batocera.conf.
 
 set -euo pipefail
 
-ADDON=/userdata/system/add-ons/anyps5
-OLD_ADDON=/userdata/system/anyps5
+ADDON=/userdata/system/add-ons/ps5
+# where earlier versions lived
+OLD_ADDONS="/userdata/system/add-ons/anyps5 /userdata/system/anyps5"
 SERVICES=/userdata/system/services
 ES_CONFIG=/userdata/system/configs/emulationstation
 SOURCE=https://github.com/rmach89/ps5bato/archive/refs/heads/main.tar.gz
@@ -23,16 +24,19 @@ fail() {
     exit 1
 }
 
-# Earlier versions lived outside add-ons/
+# Earlier versions lived in add-ons/anyps5, and before that outside add-ons/
 move_old_install() {
-    if [ ! -f "$OLD_ADDON/anyps5.py" ] || [ -e "$ADDON" ]; then
+    local old
+    [ -e "$ADDON" ] && return
+    for old in $OLD_ADDONS; do
+        [ -f "$old/anyps5.py" ] || continue
+        echo "Moving the add-on from $old to $ADDON..."
+        batocera-services stop anyps5 || true
+        python3 "$old/anyps5.py" artwork --remove || true
+        mkdir -p "$(dirname "$ADDON")"
+        mv "$old" "$ADDON"
         return
-    fi
-    echo "Moving the add-on to $ADDON..."
-    batocera-services stop anyps5 || true
-    python3 "$OLD_ADDON/anyps5.py" artwork --remove || true
-    mkdir -p "$(dirname "$ADDON")"
-    mv "$OLD_ADDON" "$ADDON"
+    done
 }
 
 copy_files() {
@@ -58,7 +62,7 @@ link_es_file() {
     local name="$1"
     local target="$ES_CONFIG/$name"
     if [ -e "$target" ] && [ ! -L "$target" ] && ! cmp -s "$target" "$ADDON/$name"; then
-        if ! grep -qE "system/(add-ons/)?anyps5/" "$target"; then
+        if ! grep -qE "system/(add-ons/)?(anyps5|ps5)/" "$target"; then
             mv "$target" "$target.before-anyps5"
             echo "Note: another add-on's $name was replaced. Uninstalling puts it back."
         fi
@@ -152,12 +156,15 @@ remove_folder() {
 }
 
 uninstall() {
+    local old
     # remove as much as possible, even if one step fails
     set +e
     echo "Removing AnyPS5..."
     remove_folder "$ADDON"
-    # an install from before the add-on moved to add-ons/
-    remove_folder "$OLD_ADDON"
+    # an install from before the add-on moved to add-ons/ps5
+    for old in $OLD_ADDONS; do
+        remove_folder "$old"
+    done
 
     if [ -f /userdata/system/batocera.conf ]; then
         sed -i '/^ps5\.emulator=\(anyps5\|kytyps5\)$/d; /^ps5\.core=\(anyps5\|kytyps5\)$/d' /userdata/system/batocera.conf

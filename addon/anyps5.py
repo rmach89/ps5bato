@@ -45,7 +45,7 @@ import scraper  # noqa: E402
 
 USERDATA = Path(os.environ.get("ANYPS5_USERDATA", "/userdata"))
 ROOT = Path(os.environ.get("ANYPS5_ROOT", "/"))
-HOME = USERDATA / "system/add-ons/anyps5"
+HOME = USERDATA / "system/add-ons/ps5"
 RUNTIME = HOME / "runtime"
 PREVIOUS = HOME / "runtime.previous"
 SKIPPED = HOME / "skipped-version"

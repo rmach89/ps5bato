@@ -270,7 +270,7 @@ def systems_xml():
     <hardware>console</hardware>
     <path>/userdata/roms/ps5</path>
     <extension>{" ".join(EXTENSIONS)}</extension>
-    <command>python3 /userdata/system/add-ons/anyps5/anyps5.py launch %CONTROLLERSCONFIG% -system %SYSTEM% -rom %ROM% -gameinfoxml %GAMEINFOXML% -systemname %SYSTEMNAME% -emulator %EMULATOR%</command>
+    <command>python3 /userdata/system/add-ons/ps5/anyps5.py launch %CONTROLLERSCONFIG% -system %SYSTEM% -rom %ROM% -gameinfoxml %GAMEINFOXML% -systemname %SYSTEMNAME% -emulator %EMULATOR%</command>
     <platform>ps5</platform>
     <theme>ps5</theme>
     <emulators>

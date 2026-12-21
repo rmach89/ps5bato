@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Batocera user service: recreates the AnyPS5 symlinks, which a reboot clears.
-ADDON=/userdata/system/add-ons/anyps5/anyps5.py
+ADDON=/userdata/system/add-ons/ps5/anyps5.py
 
 case "$1" in
     start)   python3 "$ADDON" link ;;

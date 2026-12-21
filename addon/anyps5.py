@@ -739,7 +739,9 @@ def make_mix(entry, name):
         return ""
     stem = Path(entry.findtext("path") or "game").stem
     pictures = {}
-    for kind, field in (("fanart", "fanart"), ("screenshot", "image"), ("box", "thumbnail"),
+    # the 3D box when that is the chosen box and the game has one
+    box_fields = ("boxart", "thumbnail") if scraper_settings().get("BOX", "front") == "3d" else ("thumbnail",)
+    for kind, field in (("fanart", "fanart"), ("screenshot", "image"), *(("box", f) for f in reversed(box_fields)),
                         ("logo", "marquee"), ("disc", "cartridge")):
         value = (entry.findtext(field) or "").strip()
         file = (ROMS / value).resolve() if value.startswith("./") else Path(value)

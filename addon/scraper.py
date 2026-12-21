@@ -515,7 +515,11 @@ class Scraper:
         try:
             files, choices = {}, []
             for slot in self.slots:
-                if current and current.get(slot[0]):
+                keep = current and current.get(slot[0])
+                # with 3D boxes chosen, a 3D box comes before the box the game has now, so it is the one ticked
+                prefer_3d = slot[0] == "thumbnail" and slot[2][0] == "box3d" and any(
+                    p["kind"] == "box3d" for s_, p in offers if s_ is slot)
+                if keep and not prefer_3d:
                     choices.append({"field": slot[0], "label": slot[1], "site": "Keep the current one",
                                     "file": current[slot[0]], "url": ""})
                 for offer_slot, picture in offers:
@@ -533,6 +537,9 @@ class Scraper:
                     if slot[0] == "video" or files.get(url):
                         choices.append({"field": slot[0], "label": slot[1], "site": picture["site"],
                                         "file": str(files[url]) if slot[0] != "video" else "", "url": url})
+                if keep and prefer_3d:
+                    choices.append({"field": slot[0], "label": slot[1], "site": "Keep the current one",
+                                    "file": current[slot[0]], "url": ""})
             for name, picture in mixes:
                 choices.append({"field": "mix", "label": "Combined picture", "site": name,
                                 "file": str(picture or ""), "url": "", "mix": name})

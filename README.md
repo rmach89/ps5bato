@@ -12,8 +12,12 @@ A personal, unofficial add-on that puts PlayStation 5 in EmulationStation. It in
 All four are experimental, and most games do not run properly yet. Everything lives in `/userdata`.
 Batocera's own files are not changed.
 
-You need an x86_64 PC with AVX2 and Vulkan 1.3, a recent Batocera, and games that are already extracted and
-decrypted. No games, firmware or keys are included.
+You need an x86_64 PC with AVX2 and Vulkan 1.3, Batocera 44 (earlier versions may work), and games that are already
+extracted and decrypted. No games, firmware or keys are included. With AMD or Intel graphics, AnyPS5 is faster when
+Batocera has `/dev/udmabuf`; the installer says whether yours does.
+
+**Tested** on Batocera 44 with a Ryzen 9 7950X and AMD graphics: Silent Hill plays in KytyPS5 (it starts in AnyPS5 but
+is not playable yet); Destruction AllStars stops in AnyPS5. Expect most games not to work yet.
 
 ## Install
 
@@ -29,15 +33,14 @@ EmulationStation restarts at the end. Run the same command again to update the a
 1. Press F1, then Applications > batocera.linux > AnyPS5 converter.
 2. Choose **Convert a game folder**, or **Add a game without converting** to use it with the emulators only.
    Pick the folder with `eboot.bin`. Games on the same drive are linked, so they take no extra space.
-3. Close the file manager. The game is under PlayStation 5.
+3. Close the file manager. The game is under PlayStation 5, and starts in KytyPS5, the default emulator.
 
 You can also right-click a game folder and choose **Convert PS5 game with AnyPS5**, in Batocera's file manager (F1) or
 in Dolphin, under *Batocera*, with the KDE Plasma desktop from BUA or SBUA.
 
 **Or copy a game folder straight into `/userdata/roms/ps5`**, with any name. At the next boot, or when you open the
-AnyPS5 converter, it shows as one game with its own name and icon, and runs in KytyPS5, the default
-emulator. To use AnyPS5, convert it and choose AnyPS5 for it in its Advanced game options. Your folder is not moved or renamed: a `.ps5` link is put beside it, and the files inside it are
-hidden in the game list.
+AnyPS5 converter, it shows as one game with its own name and icon. Your folder is not moved or renamed: a `.ps5` link
+is put beside it, and the files inside it are hidden in the game list.
 
 | File type | Opened by |
 |---|---|
@@ -47,8 +50,9 @@ hidden in the game list.
 | `.zar` | KytyPS5, KytyPlus, SharpEmu |
 | `.exfat`, unencrypted `.pkg` | SharpEmu |
 
-**Choosing an emulator:** hold the button on a game > Advanced game options > Emulator. Automatic uses AnyPS5
-for converted games and KytyPS5 for the rest. The same menu has each emulator's display, graphics and other
+**Choosing an emulator:** KytyPS5 is the default for every game. To use another one for a game, hold the button on
+it > Advanced game options > Emulator; for AnyPS5, convert the game first. To change the default for all PS5 games,
+use the PlayStation 5 system's advanced options. The same menu has each emulator's display, graphics and other
 options, and Batocera's own power mode, CPU cores, thermal profile, Ryzen TDP and video mode. Those apply only while the
 game runs and are put back afterwards. Options your PC or Batocera version does not support are not shown.
 
@@ -60,13 +64,18 @@ own options say otherwise. SharpEmu's window settings apply only to games starte
 power options, overlay and start/stop scripts apply. If that launcher cannot start a game, the add-on starts it itself.
 `BATOCERA_LAUNCHER=no` in `anyps5.conf` always does the latter.
 
+Dumps without PlayGo files (`sce_sys/playgo-chunk.dat` or `playgo-scenario.json`) are reported to AnyPS5 as fully
+installed. Set `APS5_PLAYGO_UNLISTED_CHUNKS` in `anyps5.conf` to change that; other `ANYPS5_`, `APS5_` and `SDL_`
+settings there are passed to every game too.
+
 ## Updates
 
 At each boot the service looks for new official releases of all four, checks them, and converts your games again
-when AnyPS5 changed. 
+when AnyPS5 changed. **Update AnyPS5 and the emulators** in the AnyPS5 converter does the same straight away.
+
 **Stable or nightly AnyPS5:** the default is the project's official releases. *Switch AnyPS5 between stable and
 nightly* in the AnyPS5 converter changes to builds of the newest source, which this repository makes every night
-(see its Actions tab and Releases). They have the latest fixes but are untested. KytyPS5, KytyPlus and SharpEmu
+(see its Actions tab and Releases), once a day when AnyPS5 changed. They have the latest fixes but are untested. KytyPS5, KytyPlus and SharpEmu
 always use their official releases.
 
 A release that needs a newer Batocera is skipped. **Go back to the previous AnyPS5** undoes
@@ -101,13 +110,19 @@ they belong to. Your ScreenScraper and IGDB logins from EmulationStation are use
 | What | Where |
 |---|---|
 | Add-on, converter and emulators | `/userdata/system/add-ons/anyps5` |
-| Service that recreates the symlinks at boot | `/userdata/system/services/anyps5` |
+| Service that recreates the symlinks at boot, tidies new game folders and updates | `/userdata/system/services/anyps5` |
 | PS5 system and its options | `es_systems_ps5.cfg` and `es_features_ps5.cfg` in `/userdata/system/configs/emulationstation` |
 | Games | `/userdata/roms/ps5` |
 | Saves | `/userdata/saves/ps5` |
 | Logs | `anyps5*.log` and the emulators' logs in `/userdata/system/logs` |
 
 Games run as root on Batocera, with no sandbox. Only run games you trust.
+
+## BUA and SBUA
+
+`menu-entry/` holds ready entries for the add-on menus of
+[BUA](https://github.com/batocera-unofficial-addons/batocera-unofficial-addons) and
+[SBUA](https://github.com/KevoBato/sbua). Nothing has been submitted to either project.
 
 ## Remove
 
@@ -117,7 +132,7 @@ Games and saves are kept.
 
 ## Licence
 
-The add-on's own code is GPL-2.0-or-later. The installer downloads AnyPS5 and its
-`unwrap_self.py` (GPL-2.0-only) and the emulators from their own projects; they run as separate programs. The emulators' icons belong to their projects.
+The add-on's own code is GPL-2.0-or-later. The installer downloads AnyPS5 and its `unwrap_self.py` (GPL-2.0-only) and
+the emulators from their own projects; they run as separate programs. The emulators' icons belong to their projects.
 Brotli is under the MIT licence (`libbrotli-LICENSE.txt`). PlayStation and PS5 are trademarks of Sony Interactive
 Entertainment, which has nothing to do with this project.

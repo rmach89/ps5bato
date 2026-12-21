@@ -5,6 +5,9 @@
 #   curl -L https://github.com/rmach89/ps5bato/raw/refs/heads/main/install.sh | bash
 #   curl -L https://github.com/rmach89/ps5bato/raw/refs/heads/main/install.sh | bash -s -- --uninstall
 #
+# The converter's "Update" runs it with --from-app: everything is updated to the newest version, and
+# EmulationStation is left running.
+#
 # Installs to /userdata/system/add-ons/ps5, adds a PlayStation 5 system to EmulationStation, and adds
 # the AnyPS5 converter and the emulators' own windows to F1 > Applications.
 # Games go in /userdata/roms/ps5. Running it again updates the add-on and keeps games, saves and settings.
@@ -72,7 +75,7 @@ link_es_file() {
 }
 
 install() {
-    local here=""
+    local here="" from_app="${1:-}" es_before es_after
 
     if [ "$(uname -m)" != x86_64 ]; then
         fail "This add-on only has x86_64 builds. This machine is $(uname -m)."
@@ -92,6 +95,7 @@ install() {
     fi
 
     move_old_install
+    es_before=$( (cat "$ADDON"/es_*_ps5.cfg 2>/dev/null || true) | md5sum)
     mkdir -p "$ADDON" "$SERVICES" "$ES_CONFIG" /userdata/saves/ps5
     # The ROM folder may be a link to another drive, which can be unplugged
     [ -L /userdata/roms/ps5 ] || mkdir -p /userdata/roms/ps5
@@ -101,7 +105,11 @@ install() {
     python3 "$ADDON/anyps5.py" check || echo "Continuing, but games will not run until the problems above are solved."
     echo
 
-    python3 "$ADDON/anyps5.py" setup --local "$here"
+    if [ -n "$from_app" ]; then
+        python3 "$ADDON/anyps5.py" setup --update --local "$here"
+    else
+        python3 "$ADDON/anyps5.py" setup --local "$here"
+    fi
 
     # KytyPS5 became the default emulator: once, switch over the default the add-on set itself
     if [ ! -e "$ADDON/.default-kytyps5" ] && [ -f /userdata/system/batocera.conf ]; then
@@ -130,6 +138,14 @@ install() {
     python3 "$ADDON/anyps5.py" tidy || true
 
     echo
+    if [ -n "$from_app" ]; then
+        es_after=$( (cat "$ADDON"/es_*_ps5.cfg 2>/dev/null || true) | md5sum)
+        echo "PS5 on Batocera is up to date."
+        if [ "$es_before" != "$es_after" ]; then
+            echo "Restart EmulationStation (or Batocera) to see the new PS5 options there."
+        fi
+        return
+    fi
     echo "Installation complete. Put your PS5 games in /userdata/roms/ps5."
     echo "F1 > Applications > batocera.linux has the AnyPS5 converter, KytyPS5, KytyPlus and SharpEmu."
     echo "If a game exits right away, check its log in /userdata/system/logs."
@@ -199,7 +215,8 @@ main() {
     case "${1:-}" in
         --uninstall) uninstall ;;
         "") install ;;
-        *) fail "Usage: install.sh [--uninstall]" ;;
+        --from-app) install from-app ;;
+        *) fail "Usage: install.sh [--uninstall | --from-app]" ;;
     esac
 }
 

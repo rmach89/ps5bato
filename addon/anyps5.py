@@ -1744,8 +1744,12 @@ def main(arguments):
             return stop()
         if command == "setup":
             local = rest[rest.index("--local") + 1] if "--local" in rest else None
-            version, changed = setup("--update" in rest, local=local)
-            print(f"AnyPS5 {version} " + ("installed" if changed else "is already installed"))
+            try:
+                version, changed = setup("--update" in rest, local=local)
+                print(f"AnyPS5 {version} " + ("installed" if changed else "is already installed"))
+            except AddonError as error:
+                # the emulators and the rest of the add-on are still set up
+                print(f"[warn] AnyPS5: {error}")
             print("\n".join(setup_emulators("--update" in rest, local=local)))
             return 0
         if command == "link":

@@ -188,24 +188,53 @@ def reconvert():
         show("Finished", body, "dialog-warning" if failed else "dialog-information")
 
 
+INSTALLER = "https://github.com/rmach89/ps5bato/raw/refs/heads/main/install.sh"
+
+
 def update():
-    if not ask("Update AnyPS5 and the emulators?", f"AnyPS5 installed: {anyps5.runtime_version() or 'none'}\n\n"
-               "This downloads the newest official releases (up to 350 MB). A newer release can fix some games "
-               "and break others.", "Update"):
+    if not ask("Update everything?", f"AnyPS5 installed: {anyps5.runtime_version() or 'none'}\n\n"
+               "This updates PS5 on Batocera itself, AnyPS5 and the emulators to their newest versions "
+               "(up to 350 MB). A newer AnyPS5 can fix some games and break others.", "Update"):
         return
 
     def run(window):
+        work = tempfile.mkdtemp(prefix="ps5-update-")
         try:
-            version, changed = anyps5.setup(True, window)
-            lines = [f"AnyPS5 {version} " + ("installed. Now choose “Convert games again” so your games use it."
-                                             if changed else "is already installed")]
-        except anyps5.AddonError as error:
-            lines = [str(error)]
-        return lines + anyps5.setup_emulators(True, window)
+            # the newest installer from the repository, which brings the newest add-on with it
+            window.message("Downloading the newest PS5 on Batocera")
+            script = os.path.join(work, "install.sh")
+            subprocess.run(["curl", "-fsSL", "-o", script, INSTALLER], check=True, timeout=120,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            process = subprocess.Popen(["bash", script, "--from-app"], cwd=work, stdin=subprocess.DEVNULL,
+                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            lines = []
+            try:
+                for line in process.stdout:
+                    line = line.strip()
+                    if line:
+                        lines.append(line)
+                        window.message(line[:90])
+                    window.check()
+            except anyps5.Cancelled:
+                process.terminate()
+                raise
+            if process.wait() != 0:
+                raise anyps5.AddonError("The update stopped:\n" + "\n".join(lines[-6:]))
+        except subprocess.CalledProcessError:
+            raise anyps5.AddonError("Could not download the update. Check the internet connection.")
+        except subprocess.TimeoutExpired:
+            raise anyps5.AddonError("The download took too long. Try again later.")
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        # what was updated and anything to know, without the progress messages
+        names = ("AnyPS5", "[warn]", "Restart ", "PS5 on Batocera",
+                 *(f"{emulator.name} " for emulator in anyps5.emulators.EMULATORS.values()),
+                 *(f"{emulator.name}:" for emulator in anyps5.emulators.EMULATORS.values()))
+        return [line for line in lines if line.startswith(names)]
 
     result = working("Updating", run)
     if result is not None:
-        show("Finished", "\n\n".join(result))
+        show("Finished", "\n".join(result))
 
 
 def change_channel():

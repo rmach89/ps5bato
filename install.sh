@@ -32,6 +32,7 @@ move_old_install() {
         [ -f "$old/anyps5.py" ] || continue
         echo "Moving the add-on from $old to $ADDON..."
         batocera-services stop anyps5 || true
+        batocera-services stop ps5 || true
         python3 "$old/anyps5.py" artwork --remove || true
         mkdir -p "$(dirname "$ADDON")"
         mv "$old" "$ADDON"
@@ -111,10 +112,16 @@ install() {
     link_es_file es_systems_ps5.cfg
     link_es_file es_features_ps5.cfg
 
-    cp "$here/addon/service" "$SERVICES/anyps5"
-    chmod 755 "$SERVICES/anyps5"
-    batocera-services enable anyps5
-    batocera-services restart anyps5
+    # the service was called anyps5 before
+    if [ -f "$SERVICES/anyps5" ]; then
+        batocera-services stop anyps5 || true
+        batocera-services disable anyps5 || true
+        rm -f "$SERVICES/anyps5"
+    fi
+    cp "$here/addon/service" "$SERVICES/ps5"
+    chmod 755 "$SERVICES/ps5"
+    batocera-services enable ps5
+    batocera-services restart ps5
     # show game folders that are already there as one game each
     python3 "$ADDON/anyps5.py" tidy || true
 
@@ -156,7 +163,7 @@ remove_folder() {
 }
 
 uninstall() {
-    local old
+    local old service
     # remove as much as possible, even if one step fails
     set +e
     echo "Removing AnyPS5..."
@@ -170,10 +177,12 @@ uninstall() {
         sed -i '/^ps5\.emulator=\(anyps5\|kytyps5\)$/d; /^ps5\.core=\(anyps5\|kytyps5\)$/d' /userdata/system/batocera.conf
     fi
 
-    if [ -f /userdata/system/services/anyps5 ]; then
-        batocera-services disable anyps5
-        rm -f /userdata/system/services/anyps5
-    fi
+    for service in ps5 anyps5; do
+        if [ -f "/userdata/system/services/$service" ]; then
+            batocera-services disable "$service"
+            rm -f "/userdata/system/services/$service"
+        fi
+    done
     rm -f /userdata/system/logs/anyps5.log /userdata/system/logs/anyps5-convert.log \
         /userdata/system/logs/anyps5-update.log /userdata/system/logs/kytyps5.log \
         /userdata/system/logs/kytyplus.log /userdata/system/logs/sharpemu.log

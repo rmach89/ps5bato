@@ -116,7 +116,7 @@ they belong to. Your ScreenScraper and IGDB logins from EmulationStation are use
 | What | Where |
 |---|---|
 | Add-on, converter and emulators | `/userdata/system/add-ons/ps5` |
-| Service that recreates the symlinks at boot, tidies new game folders and updates | `/userdata/system/services/anyps5` |
+| Service that recreates the symlinks at boot, tidies new game folders and updates | `/userdata/system/services/ps5` |
 | PS5 system and its options | `es_systems_ps5.cfg` and `es_features_ps5.cfg` in `/userdata/system/configs/emulationstation` |
 | Games | `/userdata/roms/ps5` |
 | Saves | `/userdata/saves/ps5` |

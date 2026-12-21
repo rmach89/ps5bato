@@ -157,17 +157,28 @@ def choose_and_convert(relink=True):
         convert(folder, relink)
 
 
+def pick_games(text, games, checked):
+    """A checklist of (title, path) with a button that checks or unchecks them all. Returns the chosen paths."""
+    while True:
+        rows = [value for title, path in games for value in ("TRUE" if checked else "FALSE", title, str(path))]
+        toggle = "Uncheck all" if checked else "Check all"
+        code, chosen = yad("--list", "--checklist", "--width=760", "--height=460", "--separator=", "--print-column=3",
+                           "--hide-column=3", "--column=:CHK", "--column=Game", "--column=Path", "--no-markup",
+                           f"--text={text}", f"--button={toggle}:2", "--button=Cancel:1", "--button=OK:0", *rows)
+        if code == 2:
+            checked = not checked
+            continue
+        return [line for line in chosen.splitlines() if line] if code == 0 else []
+
+
 def reconvert():
     games = anyps5.converted_games()
     if not games:
         show("No converted games yet", "Convert a game first.")
         return
-    rows = [value for game in games for value in ("FALSE", game.stem, str(game))]
-    code, chosen = yad("--list", "--checklist", "--width=760", "--height=460", "--separator=", "--print-column=3",
-                       "--hide-column=3", "--column=:CHK", "--column=Game", "--column=Path",
-                       "--no-markup", "--text=Choose the games to convert again. Saves are kept.", *rows)
-    chosen = [line for line in chosen.splitlines() if line]
-    if code != 0 or not chosen:
+    chosen = pick_games("Choose the games to convert again. Saves are kept.",
+                        [(game.stem, game) for game in games], False)
+    if not chosen:
         return
 
     def run(window):
@@ -284,11 +295,9 @@ def choose_games():
     if not games:
         show("No PS5 games yet", "Convert or add a game first.")
         return []
-    rows = [value for game in games for value in ("TRUE", anyps5.game_title(game), str(game))]
-    code, chosen = yad("--list", "--checklist", "--width=760", "--height=460", "--separator=", "--print-column=3",
-                       "--hide-column=3", "--column=:CHK", "--column=Game", "--column=Path", "--no-markup",
-                       "--text=Choose the games to get artwork and details for.", *rows)
-    return [anyps5.Path(line) for line in chosen.splitlines() if line] if code == 0 else []
+    chosen = pick_games("Choose the games to get artwork and details for.",
+                        [(anyps5.game_title(game), game) for game in games], True)
+    return [anyps5.Path(line) for line in chosen]
 
 
 def scrape():

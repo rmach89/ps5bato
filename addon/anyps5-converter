@@ -521,9 +521,9 @@ def tall_picture():
             picture.paste(icon.convert("RGBA"), (0, 0))
             top = icon.height
         draw = ImageDraw.Draw(picture)
-        # this blue and orange can be read on light and dark windows
-        draw.text((4, top + 32), first, fill="#2f7de1", font=font)
-        draw.text((4, top + 56), second, font=font, fill="#d9731a" if second.startswith("Nightly") else "#2f7de1")
+        # PlayStation button colours: blue for the version, pink for nightly, green for an update
+        draw.text((4, top + 32), first, fill="#4f86d9", font=font)
+        draw.text((4, top + 56), second, font=font, fill="#d77fbf" if second.startswith("Nightly") else "#4f86d9")
         if updates():
             draw.text((4, top + 88), "Update available", fill="#2ec4a7", font=font)  # PlayStation green
         target = os.path.join(tempfile.gettempdir(), "anyps5-window-side.png")
@@ -583,9 +583,9 @@ def side_by_side_menu(rows):
 
 
 def heading():
-    """The text beside the icon: what the app does, then the AnyPS5 version in blue (orange when nightly)."""
+    """The text beside the icon: what the app does, then the AnyPS5 version in blue (pink when nightly)."""
     first, second = version_lines()
-    colour = "#d9731a" if second.startswith("Nightly") else "#2f7de1"
+    colour = "#d77fbf" if second.startswith("Nightly") else "#4f86d9"
     version = " · ".join(html.escape(line) for line in (first, second) if line)
     names = updates()
     note = "\n<span foreground='#2ec4a7'>Update available</span>" if names else ""

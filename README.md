@@ -111,6 +111,10 @@ sent: the game logs, the conversion log and a description of the computer. Login
 addresses are blanked first, because the log becomes a public issue on GitHub. It goes through a small relay
 (`relay/`), so no GitHub account is needed.
 
+A game that does not run in AnyPS5 cannot be fixed by this add-on: that is up to
+[AnyPS5](https://github.com/boykopovar/AnyPS5) itself. Logs are for problems with the add-on: installing,
+converting, starting games, artwork or the menus.
+
 ## Game artwork and details
 
 Batocera's own scraper does not know PlayStation 5, so the AnyPS5 converter has one. **Get artwork and details for my

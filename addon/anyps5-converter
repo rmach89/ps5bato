@@ -563,8 +563,12 @@ def send_log():
         show("Not set up yet", "Sending logs is not set up yet in this version.")
         return
     code, answer = yad("--form", "--width=720", "--height=460", "--separator=\t",
-                       "--text=<b>Send your logs to the developer</b>\n\nTell what happened, and which game. "
-                       "The title is a few words,\nfor example: Silent Hill closes at the start.",
+                       "--text=<b>Send your logs to the developer</b>\n\n"
+                       "<b>A game that does not run in AnyPS5 cannot be fixed here.</b> That is up to AnyPS5 itself\n"
+                       "(github.com/boykopovar/AnyPS5). Send a log for problems with this add-on: installing,\n"
+                       "converting, starting games, artwork or the menus.\n\n"
+                       "Tell what happened, and which game. The title is a few words,\n"
+                       "for example: Converting Saros stops at 40%.",
                        "--field=Title", "",
                        "--field=What happened:TXT", "", "--button=Cancel:1", "--button=Next:0")
     if code != 0:

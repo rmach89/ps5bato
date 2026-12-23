@@ -7,6 +7,7 @@
 //   GET /artwork/file/<path>  one picture
 // and, the same way, the artwork of Switch 2 for Batocera (github.com/rmach89/Switch-2-for-Batocera):
 //   GET /switch2/artwork/list, GET /switch2/artwork/file/<path>   (pictures and MP4 videos)
+// and takes Switch 2 for Batocera's logs too (POST / with X-Switch2-Batocera: log-1), as issues on its repository.
 //
 // Settings (Workers > this worker > Settings > Variables and Secrets):
 //   GITHUB_TOKEN        secret: a fine-grained token with Issues "Read and write" on the repository, and
@@ -15,6 +16,8 @@
 //   ARTWORK_REPOSITORY  text, optional: the artwork repository, rmach89/ps5bato-artwork when not set
 //   SWITCH2_ARTWORK_REPOSITORY  text, optional: Switch 2 artwork, rmach89/switch2artwork when not set
 //                       (give GITHUB_TOKEN Contents "Read-only" on it too)
+//   SWITCH2_REPOSITORY  text, optional: where Switch 2 logs go, rmach89/Switch-2-for-Batocera when not set
+//                       (give GITHUB_TOKEN Issues "Read and write" on it too)
 //   LIMITS        optional KV namespace binding: limits each computer to 5 logs a day
 
 const MAX_BODY = 60000; // GitHub allows 65536 characters in an issue
@@ -123,17 +126,23 @@ export default {
     if (request.method !== "POST") {
       return new Response("PS5 on Batocera log relay. The AnyPS5 converter sends logs here.\n");
     }
-    if (request.headers.get("X-PS5-Batocera") !== "log-1") {
-      return answer({error: "This address only takes logs from the AnyPS5 converter."}, 403);
+    // which app sent the log decides where it goes
+    const app = request.headers.get("X-Switch2-Batocera") === "log-1"
+      ? {repository: env.SWITCH2_REPOSITORY || "rmach89/Switch-2-for-Batocera", from: "Switch 2 Manager", key: "switch2:"}
+      : request.headers.get("X-PS5-Batocera") === "log-1"
+        ? {repository: env.REPOSITORY, from: "the AnyPS5 converter", key: ""}
+        : null;
+    if (!app) {
+      return answer({error: "This address only takes logs from the AnyPS5 converter and Switch 2 Manager."}, 403);
     }
-    if (!env.GITHUB_TOKEN || !env.REPOSITORY) {
+    if (!env.GITHUB_TOKEN || !app.repository) {
       return answer({error: "The relay is not set up yet."}, 503);
     }
     if (Number(request.headers.get("Content-Length") || 0) > 200000) {
       return answer({error: "The log is too large."}, 413);
     }
     if (env.LIMITS) {
-      const key = "ip:" + (request.headers.get("CF-Connecting-IP") || "unknown");
+      const key = app.key + "ip:" + (request.headers.get("CF-Connecting-IP") || "unknown");
       const sent = parseInt(await env.LIMITS.get(key) || "0", 10);
       if (sent >= PER_DAY) {
         return answer({error: `Only ${PER_DAY} logs a day can be sent from one computer. Try again tomorrow.`}, 429);
@@ -158,8 +167,8 @@ export default {
       }
       body += part;
     }
-    body += "_Sent from the AnyPS5 converter._";
-    const reply = await fetch(`https://api.github.com/repos/${env.REPOSITORY}/issues`, {
+    body += `_Sent from ${app.from}._`;
+    const reply = await fetch(`https://api.github.com/repos/${app.repository}/issues`, {
       method: "POST",
       headers: {
         "Authorization": `Bearer ${env.GITHUB_TOKEN}`,

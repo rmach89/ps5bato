@@ -105,6 +105,11 @@ jobs:
       - name: Check the packages
         working-directory: anyps5
         run: |
+          # AnyPS5's check holds the C++ library to an older Ubuntu's. These builds are for Batocera, which is
+          # newer, and the add-on refuses a build that needs more than the Batocera it is on has. glibc stays
+          # held to AnyPS5's own limit.
+          grep -q '"GLIBCXX": (3, 4, 31)' tools/check_linux_release_abi.py
+          sed -i 's/"GLIBCXX": (3, 4, 31)/"GLIBCXX": (3, 4, 34)/' tools/check_linux_release_abi.py
           python3 tools/check_linux_release_abi.py "dist/prx-linux-$VERSION.tar.gz"
           chmod +x "dist/relinker-$VERSION"
           "dist/relinker-$VERSION" --version

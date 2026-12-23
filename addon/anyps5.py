@@ -1854,6 +1854,7 @@ def check_runtime(folder, version):
     if code != 0:
         raise AddonError(f"The AnyPS5 {version} converter does not run on this computer.")
     check_glibc((folder / "libs").glob("*.prx"), f"AnyPS5 {version}")
+    check_cxx([folder / "relinker", *(folder / "libs").glob("*.prx")], f"AnyPS5 {version}")
 
 
 def check_glibc(files, name):
@@ -1865,6 +1866,30 @@ def check_glibc(files, name):
     if needed > int(have.split(".")[1]):
         raise AddonError(f"{name} needs glibc 2.{needed} and this Batocera has {have}, "
                          "so it was not installed. Update Batocera to use it.")
+
+
+def system_cxx():
+    """The newest GLIBCXX_3.4.N this Batocera's C++ library has, or None when it cannot be found."""
+    for folder in ("usr/lib", "usr/lib64", "lib", "usr/lib/x86_64-linux-gnu"):
+        library = ROOT / folder / "libstdc++.so.6"
+        if library.exists():
+            found = [int(n) for n in re.findall(rb"\0GLIBCXX_3\.4\.(\d+)(?=\0)", library.read_bytes())]
+            return max(found, default=None)
+    return None
+
+
+def check_cxx(files, name):
+    """Refuses a build that needs a newer C++ library than this Batocera has, as check_glibc does for glibc."""
+    needed = 0
+    for path in files:
+        with contextlib.suppress(OSError):
+            for minor in re.findall(rb"\0GLIBCXX_3\.4\.(\d+)(?=\0)", path.read_bytes()):
+                needed = max(needed, int(minor))
+    have = system_cxx()
+    if needed and have is not None and needed > have:
+        raise AddonError(f"{name} needs a newer C++ library (GLIBCXX_3.4.{needed}) than this Batocera has "
+                         f"(GLIBCXX_3.4.{have}), so it was not installed and the current AnyPS5 is kept. "
+                         "Update Batocera to use it.")
 
 
 def setup_emulator(key, update=False, report=None, local=None, release=None):

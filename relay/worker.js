@@ -5,12 +5,16 @@
 // It also hands out the artwork in the private artwork repository, so the converter can use it without a login:
 //   GET /artwork/list         every file in it, as JSON (with an ETag, so an unchanged list costs nothing)
 //   GET /artwork/file/<path>  one picture
+// and, the same way, the artwork of Switch 2 for Batocera (github.com/rmach89/Switch-2-for-Batocera):
+//   GET /switch2/artwork/list, GET /switch2/artwork/file/<path>   (pictures and MP4 videos)
 //
 // Settings (Workers > this worker > Settings > Variables and Secrets):
 //   GITHUB_TOKEN        secret: a fine-grained token with Issues "Read and write" on the repository, and
 //                       Contents "Read-only" on the artwork repository
 //   REPOSITORY          text: owner/name, for example rmach89/ps5bato
 //   ARTWORK_REPOSITORY  text, optional: the artwork repository, rmach89/ps5bato-artwork when not set
+//   SWITCH2_ARTWORK_REPOSITORY  text, optional: Switch 2 artwork, rmach89/switch2artwork when not set
+//                       (give GITHUB_TOKEN Contents "Read-only" on it too)
 //   LIMITS        optional KV namespace binding: limits each computer to 5 logs a day
 
 const MAX_BODY = 60000; // GitHub allows 65536 characters in an issue
@@ -30,36 +34,51 @@ function block(text) {
 }
 
 const PICTURE = /^[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+\.(png|jpe?g|webp)$/i;
-const TYPES = {png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp"};
+const TYPES = {png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", mp4: "video/mp4"};
 
-function github(env, path, accept = "application/vnd.github+json") {
-  return fetch(`https://api.github.com/repos/${env.ARTWORK_REPOSITORY || "rmach89/ps5bato-artwork"}/${path}`, {
+// each artwork collection: where it is served, who may ask, which repository, and which files
+const COLLECTIONS = {
+  ps5: {prefix: "/artwork/", header: "X-PS5-Batocera", who: "the AnyPS5 converter", pattern: PICTURE,
+        repository: env => env.ARTWORK_REPOSITORY || "rmach89/ps5bato-artwork"},
+  // Switch 2 folders are named after the game's title (with spaces) or its title ID
+  switch2: {prefix: "/switch2/artwork/", header: "X-Switch2-Batocera", who: "Switch 2 for Batocera",
+            pattern: /^[A-Za-z0-9 _.,'&!()+-]+\/[A-Za-z0-9_.-]+\.(png|jpe?g|webp|mp4)$/i,
+            repository: env => env.SWITCH2_ARTWORK_REPOSITORY || "rmach89/switch2artwork"},
+};
+
+function collection(pathname) {
+  return Object.values(COLLECTIONS).find(c => pathname === c.prefix + "list" || pathname.startsWith(c.prefix + "file/"));
+}
+
+function github(env, repository, path, accept = "application/vnd.github+json") {
+  return fetch(`https://api.github.com/repos/${repository}/${path}`, {
     headers: {"Authorization": `Bearer ${env.GITHUB_TOKEN}`, "Accept": accept,
               "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "ps5bato-log-relay"},
   });
 }
 
-async function artwork(request, env, url, context) {
-  // only the AnyPS5 converter asks for artwork; a browser or another program is turned away
-  if (request.headers.get("X-PS5-Batocera") !== "artwork-1") {
-    return answer({error: "This address only gives artwork to the AnyPS5 converter."}, 403);
+async function artwork(request, env, url, context, art) {
+  // only the add-on asks for artwork; a browser or another program is turned away
+  if (request.headers.get(art.header) !== "artwork-1") {
+    return answer({error: `This address only gives artwork to ${art.who}.`}, 403);
   }
+  const repository = art.repository(env);
   if (!env.GITHUB_TOKEN) {
     return answer({error: "The relay is not set up yet."}, 503);
   }
   const cache = caches.default;
   const kept = await cache.match(request.url);
-  if (url.pathname === "/artwork/list") {
+  if (url.pathname === art.prefix + "list") {
     let list = kept;
     if (!list) {
-      const reply = await github(env, "git/trees/main?recursive=1");
+      const reply = await github(env, repository, "git/trees/main?recursive=1");
       if (reply.status === 404 || reply.status === 409) {
         list = answer({files: [], version: "empty"});  // no artwork yet
       } else if (!reply.ok) {
         return answer({error: `GitHub did not give the artwork list (error ${reply.status}).`}, 502);
       } else {
         const tree = await reply.json();
-        const files = (tree.tree || []).filter(item => item.type === "blob" && PICTURE.test(item.path))
+        const files = (tree.tree || []).filter(item => item.type === "blob" && art.pattern.test(item.path))
           .map(item => item.path);
         list = answer({files, version: tree.sha || ""});
       }
@@ -76,14 +95,14 @@ async function artwork(request, env, url, context) {
     reply.headers.set("ETag", tag);
     return reply;
   }
-  const path = decodeURIComponent(url.pathname.slice("/artwork/file/".length));
-  if (!PICTURE.test(path)) {
+  const path = decodeURIComponent(url.pathname.slice((art.prefix + "file/").length));
+  if (!art.pattern.test(path)) {
     return answer({error: "Not a picture in the artwork repository."}, 404);
   }
   if (kept) {
     return kept;
   }
-  const reply = await github(env, "contents/" + path.split("/").map(encodeURIComponent).join("/"),
+  const reply = await github(env, repository, "contents/" + path.split("/").map(encodeURIComponent).join("/"),
                              "application/vnd.github.raw");
   if (!reply.ok) {
     return answer({error: "That picture is not there."}, reply.status === 404 ? 404 : 502);
@@ -97,8 +116,9 @@ async function artwork(request, env, url, context) {
 export default {
   async fetch(request, env, context) {
     const url = new URL(request.url);
-    if (request.method === "GET" && (url.pathname === "/artwork/list" || url.pathname.startsWith("/artwork/file/"))) {
-      return artwork(request, env, url, context);
+    const art = request.method === "GET" ? collection(url.pathname) : undefined;
+    if (art) {
+      return artwork(request, env, url, context, art);
     }
     if (request.method !== "POST") {
       return new Response("PS5 on Batocera log relay. The AnyPS5 converter sends logs here.\n");

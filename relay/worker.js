@@ -16,6 +16,8 @@
 // and IGDB and RAWG the same way, with the add-on's keys:
 //   POST /ps5/igdb/games   <IGDB's own query>                             (with X-PS5-Batocera: igdb-1)
 //   GET /ps5/rawg/<path>?<RAWG's own query, without key>                  (with X-PS5-Batocera: rawg-1)
+// and the same three for Switch 2 for Batocera at /switch2/thegamesdb/, /switch2/igdb/ and /switch2/rawg/ (with
+// X-Switch2-Batocera), which may also ask for each site's console list (Platforms, platforms)
 // Picture addresses in its answers are rewritten to come back through here, because ScreenScraper puts the
 // developer login in each of them.
 //
@@ -223,18 +225,31 @@ async function screenscraper(request, env, url, context, app) {
   return result;
 }
 
-const TGDB_PREFIX = "/ps5/thegamesdb/";
-const TGDB_PATHS = new Set(["Games/ByGameName", "Games/Images"]);
+// the apps that may use the relay's TheGamesDB, IGDB and RAWG keys, and the pages each may ask for: Switch 2 for
+// Batocera also asks each site for its list of consoles, to find the Switch 2 on it
+const SITE_APPS = [
+  {app: "ps5", header: "X-PS5-Batocera", who: "the AnyPS5 converter",
+   thegamesdb: new Set(["Games/ByGameName", "Games/Images"]), igdb: new Set(["games"]),
+   rawg: /^games(\/\d+(\/screenshots)?)?$/},
+  {app: "switch2", header: "X-Switch2-Batocera", who: "Switch 2 for Batocera",
+   thegamesdb: new Set(["Games/ByGameName", "Games/Images", "Platforms"]), igdb: new Set(["games", "platforms"]),
+   rawg: /^(games(\/\d+(\/screenshots)?)?|platforms)$/},
+];
 
-async function thegamesdb(request, env, url, context) {
-  if (request.headers.get("X-PS5-Batocera") !== "thegamesdb-1") {
-    return answer({error: "This address only answers the AnyPS5 converter."}, 403);
+function siteApp(pathname, site) {
+  return SITE_APPS.find(app => pathname.startsWith(`/${app.app}/${site}/`));
+}
+
+async function thegamesdb(request, env, url, context, app) {
+  const TGDB_PREFIX = `/${app.app}/thegamesdb/`;
+  if (request.headers.get(app.header) !== "thegamesdb-1") {
+    return answer({error: `This address only answers ${app.who}.`}, 403);
   }
   if (!env.TGDB_KEY) {
     return answer({error: "TheGamesDB is not set up on this relay."}, 503);
   }
   const path = url.pathname.slice(TGDB_PREFIX.length);
-  if (!TGDB_PATHS.has(path)) {
+  if (!app.thegamesdb.has(path)) {
     return answer({error: "Not a TheGamesDB page the add-on uses."}, 404);
   }
   const asked = new URLSearchParams(url.search);
@@ -247,7 +262,7 @@ async function thegamesdb(request, env, url, context) {
   const upstream = new URLSearchParams(asked);
   upstream.set("apikey", env.TGDB_KEY);
   const reply = await fetch(`https://api.thegamesdb.net/v1/${path}?${upstream}`, {
-    headers: {"User-Agent": "ps5bato-relay"},
+    headers: {"User-Agent": "batocera-addons-relay"},
   });
   let text = (await reply.text()).split(env.TGDB_KEY).join("[hidden]");
   if (!reply.ok) {
@@ -284,14 +299,15 @@ async function igdbToken(env, url, fresh) {
   return data.access_token;
 }
 
-async function igdb(request, env, url, context) {
-  if (request.headers.get("X-PS5-Batocera") !== "igdb-1") {
-    return answer({error: "This address only answers the AnyPS5 converter."}, 403);
+async function igdb(request, env, url, context, app) {
+  if (request.headers.get(app.header) !== "igdb-1") {
+    return answer({error: `This address only answers ${app.who}.`}, 403);
   }
   if (!env.IGDB_ID || !env.IGDB_SECRET) {
     return answer({error: "IGDB is not set up on this relay."}, 503);
   }
-  if (url.pathname !== "/ps5/igdb/games") {
+  const endpoint = url.pathname.slice(`/${app.app}/igdb/`.length);
+  if (!app.igdb.has(endpoint)) {
     return answer({error: "Not an IGDB page the add-on uses."}, 404);
   }
   const body = await request.text();
@@ -301,14 +317,14 @@ async function igdb(request, env, url, context) {
   // the same search from everyone is asked once a week
   const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body)))]
     .map(b => b.toString(16).padStart(2, "0")).join("");
-  const cacheKey = new Request(`${url.origin}/ps5/igdb/games?q=${digest}`);
+  const cacheKey = new Request(`${url.origin}/${app.app}/igdb/${endpoint}?q=${digest}`);
   const cached = await caches.default.match(cacheKey);
   if (cached) return cached;
   let reply;
   for (const fresh of [false, true]) {
     const token = await igdbToken(env, url, fresh);
     if (!token) return answer({error: "IGDB refused the relay's login."}, 502);
-    reply = await fetch("https://api.igdb.com/v4/games", {method: "POST", body, headers: {
+    reply = await fetch(`https://api.igdb.com/v4/${endpoint}`, {method: "POST", body, headers: {
       "Client-ID": env.IGDB_ID, "Authorization": `Bearer ${token}`, "Accept": "application/json",
       "Content-Type": "text/plain"}});
     if (reply.status !== 401) break;
@@ -322,18 +338,16 @@ async function igdb(request, env, url, context) {
   return result;
 }
 
-const RAWG_PREFIX = "/ps5/rawg/";
-const RAWG_PATHS = /^games(\/\d+(\/screenshots)?)?$/;
-
-async function rawg(request, env, url, context) {
-  if (request.headers.get("X-PS5-Batocera") !== "rawg-1") {
-    return answer({error: "This address only answers the AnyPS5 converter."}, 403);
+async function rawg(request, env, url, context, app) {
+  const RAWG_PREFIX = `/${app.app}/rawg/`;
+  if (request.headers.get(app.header) !== "rawg-1") {
+    return answer({error: `This address only answers ${app.who}.`}, 403);
   }
   if (!env.RAWG_KEY) {
     return answer({error: "RAWG is not set up on this relay."}, 503);
   }
   const path = url.pathname.slice(RAWG_PREFIX.length);
-  if (!RAWG_PATHS.test(path)) {
+  if (!app.rawg.test(path)) {
     return answer({error: "Not a RAWG page the add-on uses."}, 404);
   }
   const asked = new URLSearchParams(url.search);
@@ -344,7 +358,7 @@ async function rawg(request, env, url, context) {
   if (cached) return cached;
   const upstream = new URLSearchParams(asked);
   upstream.set("key", env.RAWG_KEY);
-  const reply = await fetch(`https://api.rawg.io/api/${path}?${upstream}`, {headers: {"User-Agent": "ps5bato-relay"}});
+  const reply = await fetch(`https://api.rawg.io/api/${path}?${upstream}`, {headers: {"User-Agent": "batocera-addons-relay"}});
   // its "next page" addresses carry the key
   const text = (await reply.text()).split(env.RAWG_KEY).join("[hidden]");
   if (!reply.ok) {
@@ -362,14 +376,17 @@ export default {
     if (ss) {
       return screenscraper(request, env, url, context, ss);
     }
-    if (request.method === "GET" && url.pathname.startsWith(TGDB_PREFIX)) {
-      return thegamesdb(request, env, url, context);
+    const tgdb = request.method === "GET" ? siteApp(url.pathname, "thegamesdb") : undefined;
+    if (tgdb) {
+      return thegamesdb(request, env, url, context, tgdb);
     }
-    if (request.method === "GET" && url.pathname.startsWith(RAWG_PREFIX)) {
-      return rawg(request, env, url, context);
+    const rawgApp = request.method === "GET" ? siteApp(url.pathname, "rawg") : undefined;
+    if (rawgApp) {
+      return rawg(request, env, url, context, rawgApp);
     }
-    if (request.method === "POST" && url.pathname.startsWith("/ps5/igdb/")) {
-      return igdb(request, env, url, context);
+    const igdbApp = request.method === "POST" ? siteApp(url.pathname, "igdb") : undefined;
+    if (igdbApp) {
+      return igdb(request, env, url, context, igdbApp);
     }
     const art = request.method === "GET" ? collection(url.pathname) : undefined;
     if (art) {

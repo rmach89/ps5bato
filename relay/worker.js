@@ -7,7 +7,11 @@
 //   GET /artwork/file/<path>  one picture
 // and, the same way, the artwork of Switch 2 for Batocera (github.com/rmach89/Switch-2-for-Batocera):
 //   GET /switch2/artwork/list, GET /switch2/artwork/file/<path>   (pictures and MP4 videos)
-// and takes Switch 2 for Batocera's logs too (POST / with X-Switch2-Batocera: log-1), as issues on its repository.
+// and takes Switch 2 for Batocera's logs too (POST / with X-Switch2-Batocera: log-1), as issues on its repository,
+// and asks ScreenScraper for Switch 2 for Batocera with the add-on's developer login, which stays here:
+//   GET /switch2/screenscraper/<page>?<ScreenScraper's own query, without devid, devpassword or softname>
+// Picture addresses in its answers are rewritten to come back through here, because ScreenScraper puts the
+// developer login in each of them.
 //
 // Settings (Workers > this worker > Settings > Variables and Secrets):
 //   GITHUB_TOKEN        secret: a fine-grained token with Issues "Read and write" on the repository, and
@@ -18,6 +22,10 @@
 //                       (give GITHUB_TOKEN Contents "Read-only" on it too)
 //   SWITCH2_REPOSITORY  text, optional: where Switch 2 logs go, rmach89/Switch-2-for-Batocera when not set
 //                       (give GITHUB_TOKEN Issues "Read and write" on it too)
+//   SS_DEVID            secret, optional: ScreenScraper developer ID (without it, /switch2/screenscraper/ is off)
+//   SS_DEVPASSWORD      secret: ScreenScraper developer password
+//   SS_SOFTNAME         text, optional: the software name sent to ScreenScraper, switch2bato when not set
+//   SS_LIMIT            optional rate limiting binding: limits each computer's ScreenScraper requests
 //   LIMITS        optional KV namespace binding: limits each computer to 5 logs a day
 
 const MAX_BODY = 60000; // GitHub allows 65536 characters in an issue
@@ -116,9 +124,89 @@ async function artwork(request, env, url, context, art) {
   return picture;
 }
 
+// ScreenScraper pages the add-on may ask for, and those that are pictures, videos or manuals
+const SS_PAGES = new Set(["systemesListe.php", "jeuRecherche.php", "jeuInfos.php", "mediaJeu.php",
+                          "mediaVideoJeu.php", "mediaManuelJeu.php"]);
+const SS_MEDIA = new Set(["mediaJeu.php", "mediaVideoJeu.php", "mediaManuelJeu.php"]);
+const SS_PREFIX = "/switch2/screenscraper/";
+const SS_LOGIN = ["devid", "devpassword", "softname"];
+const SS_USER = ["ssid", "sspassword"];
+
+async function screenscraper(request, env, url, context) {
+  if (request.headers.get("X-Switch2-Batocera") !== "screenscraper-1") {
+    return answer({error: "This address only answers Switch 2 for Batocera."}, 403);
+  }
+  if (!env.SS_DEVID || !env.SS_DEVPASSWORD) {
+    return answer({error: "ScreenScraper is not set up on this relay."}, 503);
+  }
+  const page = url.pathname.slice(SS_PREFIX.length);
+  if (!SS_PAGES.has(page)) {
+    return answer({error: "Not a ScreenScraper page the add-on uses."}, 404);
+  }
+  if (env.SS_LIMIT) {
+    const {success} = await env.SS_LIMIT.limit({key: request.headers.get("CF-Connecting-IP") || "unknown"});
+    if (!success) {
+      return answer({error: "Too many requests, try again later."}, 429);
+    }
+  }
+  // what was asked, without any login: the add-on's is added below, the person's own is passed on
+  const asked = new URLSearchParams(url.search);
+  SS_LOGIN.forEach(name => asked.delete(name));
+  const personal = SS_USER.some(name => asked.get(name));
+  const shared = new URLSearchParams(asked);
+  SS_USER.forEach(name => shared.delete(name));
+  // pictures are the same for everyone; searches are shared only when no personal login came with them
+  const media = SS_MEDIA.has(page);
+  const cacheKey = new Request(`${url.origin}${SS_PREFIX}${page}?${shared}`);
+  const cache = caches.default;
+  if (media || !personal) {
+    const cached = await cache.match(cacheKey);
+    if (cached) return cached;
+  }
+  const upstream = new URLSearchParams(asked);
+  upstream.set("devid", env.SS_DEVID);
+  upstream.set("devpassword", env.SS_DEVPASSWORD);
+  upstream.set("softname", env.SS_SOFTNAME || "switch2bato");
+  const reply = await fetch(`https://api.screenscraper.fr/api2/${page}?${upstream}`, {
+    headers: {"User-Agent": "switch2bato-relay"},
+  });
+  if (!reply.ok) {
+    // ScreenScraper's own codes (430 and 431: today's limit) reach the add-on as they are
+    return new Response(await reply.text(), {status: reply.status, headers: {"Content-Type": "text/plain"}});
+  }
+  let result;
+  if (media) {
+    result = new Response(reply.body, {headers: {
+      "Content-Type": reply.headers.get("Content-Type") || "application/octet-stream",
+      "Cache-Control": "public, max-age=2592000",
+    }});
+  } else {
+    let text = await reply.text();
+    // picture addresses come back through here, without the developer login
+    text = text.replace(/https?:(?:\\?\/){2}[a-z0-9.-]*screenscraper\.fr(?:\\?\/)api2(?:\\?\/)(media(?:Video|Manuel)?Jeu\.php)\?([^"\s]*)/gi,
+      (whole, mediaPage, query) => {
+        const values = new URLSearchParams(query.replace(/\\\//g, "/").replace(/&amp;/g, "&"));
+        [...SS_LOGIN, ...SS_USER].forEach(name => values.delete(name));
+        return `${url.origin}${SS_PREFIX}${mediaPage}?${values}`.replace(/\//g, "\\/");
+      });
+    // and the login never leaves here in any other form
+    for (const secret of [env.SS_DEVID, env.SS_DEVPASSWORD]) {
+      text = text.split(secret).join("[hidden]");
+    }
+    result = new Response(text, {headers: {"Content-Type": "application/json", "Cache-Control": "public, max-age=604800"}});
+  }
+  if (media || !personal) {
+    context.waitUntil(cache.put(cacheKey, result.clone()));
+  }
+  return result;
+}
+
 export default {
   async fetch(request, env, context) {
     const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname.startsWith(SS_PREFIX)) {
+      return screenscraper(request, env, url, context);
+    }
     const art = request.method === "GET" ? collection(url.pathname) : undefined;
     if (art) {
       return artwork(request, env, url, context, art);

@@ -99,7 +99,7 @@ LINKS = {
 }
 CONVERT_LINK = "usr/share/file-manager/actions/ps5.anyps5.convert.desktop"
 
-# AnyPS5 does not work on older Batocera; there the add-on is only the artwork scraper
+# AnyPS5 does not work on older Batocera; there the add-on sets up everything else
 ANYPS5_MIN_BATOCERA = 43
 
 
@@ -124,10 +124,8 @@ def app_icon():
 
 
 def links():
-    """LINKS; where AnyPS5 does not work, only the scraper app, with its own icon."""
-    scraper_only = {"usr/bin/anyps5-converter", "usr/share/applications/anyps5-converter.desktop",
-                    "usr/share/icons/batocera/anyps5.png"}
-    chosen = {path: name for path, name in LINKS.items() if anyps5_supported() or path in scraper_only}
+    """LINKS, without the right-click convert where AnyPS5 does not work, and with that Batocera's icon."""
+    chosen = {path: name for path, name in LINKS.items() if anyps5_supported() or path != CONVERT_LINK}
     chosen["usr/share/icons/batocera/anyps5.png"] = app_icon()
     return chosen
 
@@ -215,8 +213,8 @@ def in_use(exclusive=False):
 
 def require_runtime():
     if not anyps5_supported():
-        raise AddonError(f"PS5 games do not run on Batocera {batocera_major()}: AnyPS5 needs Batocera "
-                         f"{ANYPS5_MIN_BATOCERA} or newer. Here the add-on only gets artwork.")
+        raise AddonError(f"AnyPS5 does not work on Batocera {batocera_major()}: it needs Batocera "
+                         f"{ANYPS5_MIN_BATOCERA} or newer. Play this game in KytyPS5, KytyPlus or SharpEmu.")
     if not (HOME / "unwrap_self.py").is_file() or not (RUNTIME / "relinker").is_file() or not (RUNTIME / "libs/libkernel.prx").is_file():
         raise AddonError("AnyPS5 itself is not installed yet. "
                          "Install the add-on again while online.")
@@ -1701,8 +1699,8 @@ def check_system():
     major = batocera_major()
     if major is not None:
         results.append(("ok", f"Batocera {major}") if major >= ANYPS5_MIN_BATOCERA else
-                       ("warn", f"Batocera {major}: AnyPS5 and the emulators need Batocera {ANYPS5_MIN_BATOCERA} "
-                                "or newer, so only the artwork scraper is set up"))
+                       ("warn", f"Batocera {major}: AnyPS5 needs Batocera {ANYPS5_MIN_BATOCERA} or newer, so it is "
+                                "left out. KytyPS5, KytyPlus, SharpEmu and the artwork tools still work"))
     machine = os.uname().machine
     results.append(("ok" if machine == "x86_64" else "bad", f"CPU type: {machine}"))
     if machine == "x86_64":
@@ -2004,8 +2002,6 @@ def setup_emulator(key, update=False, report=None, local=None, release=None):
 def setup_emulators(update=False, report=None, local=None):
     """Installs every emulator; one that fails does not stop the others. Returns lines to show."""
     lines = []
-    if not anyps5_supported():
-        return [f"Emulators: not installed on Batocera {batocera_major()}, only the artwork scraper is set up"]
     for key, emulator in emulators.EMULATORS.items():
         try:
             version, changed = setup_emulator(key, update, report, local)
@@ -2035,8 +2031,6 @@ def auto_update():
             file.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {text}\n")
 
     auto_update_anyps5(log)
-    if not anyps5_supported():
-        return
     for key, emulator in emulators.EMULATORS.items():
         skipped = EMULATORS_DIR / f"{key}.skipped"
         try:
@@ -2123,7 +2117,7 @@ def setup(update=False, report=None, local=None, release=None):
     report = report or Report()
     if not anyps5_supported():
         raise AddonError(f"not installed: it needs Batocera {ANYPS5_MIN_BATOCERA} or newer, "
-                         f"and this is Batocera {batocera_major()}.")
+                         f"and this is Batocera {batocera_major()}. The other emulators still work.")
     setup_unwrap(report)
     version, digests = release or (latest_anyps5() if update else (PINNED, PINNED_SHA256))
     if runtime_version() == version or (not update and runtime_version()):

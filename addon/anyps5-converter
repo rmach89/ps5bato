@@ -371,10 +371,7 @@ INSTALLER = "https://github.com/rmach89/ps5bato/raw/refs/heads/main/install.sh"
 
 
 def update():
-    if not anyps5.anyps5_supported():
-        if not ask("Update everything?", "This updates the artwork scraper to its newest version.", "Update"):
-            return
-    elif not ask("Update everything?", f"AnyPS5 installed: {anyps5.runtime_version() or 'none'}\n\n"
+    if not ask("Update everything?", f"AnyPS5 installed: {anyps5.runtime_version() or 'none'}\n\n"
                "This updates PS5 on Batocera itself, AnyPS5 and the emulators to their newest versions "
                "(up to 350 MB). A newer AnyPS5 can fix some games and break others.", "Update"):
         return
@@ -759,19 +756,14 @@ SETTINGS = {
 }
 
 
-# only where AnyPS5 works (Batocera 43 and newer); older ones get just the scraper
+# only where AnyPS5 works (Batocera 43 and newer)
 ANYPS5_ONLY = {"Switch AnyPS5 between stable and nightly", "Go back to the previous AnyPS5",
-               "Convert a game folder", "Convert games again", "Show the last game log", "Check this computer"}
-
-
-# only where the add-on is just the scraper: there is no game log to send it from
-SCRAPER_ONLY = {"Send a log to the developer"}
+               "Convert a game folder", "Convert games again"}
 
 
 def offered(choices):
     """The choices this Batocera can use."""
-    hidden = SCRAPER_ONLY if anyps5.anyps5_supported() else ANYPS5_ONLY
-    return [choice for choice in choices if choice not in hidden]
+    return [choice for choice in choices if anyps5.anyps5_supported() or choice not in ANYPS5_ONLY]
 
 
 def settings():
@@ -793,7 +785,6 @@ ACTIONS = {
     "Show the last game log": show_log,
     "Check this computer": check,
     "Add PS5 artwork to my themes": artwork,
-    "Send a log to the developer": send_log,
     "Update everything": update,
     "Settings": settings,
 }
@@ -1028,7 +1019,7 @@ def main():
         else:
             show("AnyPS5 does not work on this Batocera",
                  f"Converting needs Batocera {anyps5.ANYPS5_MIN_BATOCERA} or newer, and this is Batocera "
-                 f"{anyps5.batocera_major()}. Here the add-on only gets artwork.")
+                 f"{anyps5.batocera_major()}. Play the game folder in KytyPS5, KytyPlus or SharpEmu instead.")
         return
     check_for_updates()
     try:

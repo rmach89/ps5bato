@@ -26,7 +26,7 @@ ICON = str(anyps5.HOME / anyps5.app_icon())
 # Started under this name, so Batocera's window manager matches the windows to anyps5-converter.desktop and shows
 # the AnyPS5 icon in the title bar and taskbar (it ignores --window-icon on Wayland)
 YAD = shutil.which("yad") or "yad"
-BASE = ["anyps5-converter", "--class=anyps5-converter", "--name=anyps5-converter", "--title=AnyPS5 converter", f"--window-icon={ICON}", "--center", "--borders=14"]
+BASE = ["anyps5-converter", "--class=anyps5-converter", "--name=anyps5-converter", f"--title={anyps5.app_name()}", f"--window-icon={ICON}", "--center", "--borders=14"]
 
 
 def logo():
@@ -740,7 +740,7 @@ def window_style():
     current = anyps5.read_conf().get("WINDOW_THEME", "system").lower()
     choices = "!".join(("^" if value == current else "") + label for label, value in WINDOW_STYLES.items())
     code, answer = yad("--form", "--width=520", "--separator=", "--text=<b>Window style</b>\n\n"
-                       "How the AnyPS5 converter's windows look. System default follows Batocera.",
+                       f"How the {anyps5.app_name()}'s windows look. System default follows Batocera.",
                        "--field=Style:CB", choices, "--button=Cancel:1", "--button=Save:0")
     if code == 0 and answer.strip() in WINDOW_STYLES:
         anyps5.set_conf("WINDOW_THEME", WINDOW_STYLES[answer.strip()])
@@ -958,8 +958,9 @@ def heading():
     waiting = unscraped()
     if waiting:
         note += f"\n<span foreground='#e5343f'>{waiting} new game{'s' if waiting != 1 else ''} to scrape</span>"
-    return ("<span size='large'><b>AnyPS5 converter</b></span>\n"
-            "Convert decrypted PS5 games so they run on this PC.\n\n"
+    about = ("Convert decrypted PS5 games so they run on this PC." if anyps5.anyps5_supported()
+             else "Get artwork and details for your PS5 games.")
+    return (f"<span size='large'><b>{html.escape(anyps5.app_name())}</b></span>\n{about}\n\n"
             f"<span foreground='{colour}'>{version}</span>{note}")
 
 

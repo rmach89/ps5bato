@@ -19,6 +19,13 @@ GitHub key is kept by Cloudflare as a secret and is never in the app or in this 
 5. Copy the Worker's address (`https://ps5bato-log-relay.<your name>.workers.dev`) and put it in `LOG_RELAY` in
    `addon/anyps5.py`.
 
+6. **Artwork site keys** (optional). In the Worker: Settings > Variables and Secrets > Add, each as type *Secret*.
+   Each site works in the converter without a login of the user's own once its key is here; a user's own key still
+   comes first.
+   - `TGDB_KEY`: a TheGamesDB API key
+   - `IGDB_ID` and `IGDB_SECRET`: a client ID and secret from https://dev.twitch.tv/console/apps
+   - `RAWG_KEY`: a RAWG API key from https://rawg.io/apidocs
+
 Opening the address in a browser shows one line of text: that is how to tell it is running. It only takes logs
 from the converter.
 

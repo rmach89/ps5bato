@@ -13,6 +13,9 @@
 // and the same for the AnyPS5 converter at /ps5/screenscraper/<page> (with X-PS5-Batocera: screenscraper-1)
 // and asks TheGamesDB for the AnyPS5 converter with the add-on's API key, which stays here:
 //   GET /ps5/thegamesdb/<path>?<TheGamesDB's own query, without apikey>   (with X-PS5-Batocera: thegamesdb-1)
+// and IGDB and RAWG the same way, with the add-on's keys:
+//   POST /ps5/igdb/games   <IGDB's own query>                             (with X-PS5-Batocera: igdb-1)
+//   GET /ps5/rawg/<path>?<RAWG's own query, without key>                  (with X-PS5-Batocera: rawg-1)
 // Picture addresses in its answers are rewritten to come back through here, because ScreenScraper puts the
 // developer login in each of them.
 //
@@ -31,6 +34,9 @@
 //   SS_PS5_SOFTNAME     text, optional: the same for the AnyPS5 converter, ps5bato when not set
 //   SS_LIMIT            optional rate limiting binding: limits each computer's ScreenScraper requests
 //   TGDB_KEY            secret, optional: TheGamesDB API key (without it, /ps5/thegamesdb/ is off)
+//   IGDB_ID             secret, optional: Twitch client ID for IGDB (without it, /ps5/igdb/ is off)
+//   IGDB_SECRET         secret: Twitch client secret for IGDB
+//   RAWG_KEY            secret, optional: RAWG API key (without it, /ps5/rawg/ is off)
 //   LIMITS        optional KV namespace binding: limits each computer to 5 logs a day
 
 const MAX_BODY = 60000; // GitHub allows 65536 characters in an issue
@@ -262,6 +268,93 @@ async function thegamesdb(request, env, url, context) {
   return result;
 }
 
+// IGDB needs a Twitch token, which lasts about two months: it is kept in the cache and fetched again when it runs out
+async function igdbToken(env, url, fresh) {
+  const key = new Request(`${url.origin}/ps5/igdb/.token`);
+  if (!fresh) {
+    const cached = await caches.default.match(key);
+    if (cached) return cached.text();
+  }
+  const reply = await fetch("https://id.twitch.tv/oauth2/token?" + new URLSearchParams({
+    client_id: env.IGDB_ID, client_secret: env.IGDB_SECRET, grant_type: "client_credentials"}), {method: "POST"});
+  const data = await reply.json().catch(() => ({}));
+  if (!data.access_token) return "";
+  const lasts = Math.max(60, (data.expires_in || 3600) - 86400);
+  await caches.default.put(key, new Response(data.access_token, {headers: {"Cache-Control": `max-age=${lasts}`}}));
+  return data.access_token;
+}
+
+async function igdb(request, env, url, context) {
+  if (request.headers.get("X-PS5-Batocera") !== "igdb-1") {
+    return answer({error: "This address only answers the AnyPS5 converter."}, 403);
+  }
+  if (!env.IGDB_ID || !env.IGDB_SECRET) {
+    return answer({error: "IGDB is not set up on this relay."}, 503);
+  }
+  if (url.pathname !== "/ps5/igdb/games") {
+    return answer({error: "Not an IGDB page the add-on uses."}, 404);
+  }
+  const body = await request.text();
+  if (body.length > 4000) {
+    return answer({error: "The query is too long."}, 413);
+  }
+  // the same search from everyone is asked once a week
+  const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body)))]
+    .map(b => b.toString(16).padStart(2, "0")).join("");
+  const cacheKey = new Request(`${url.origin}/ps5/igdb/games?q=${digest}`);
+  const cached = await caches.default.match(cacheKey);
+  if (cached) return cached;
+  let reply;
+  for (const fresh of [false, true]) {
+    const token = await igdbToken(env, url, fresh);
+    if (!token) return answer({error: "IGDB refused the relay's login."}, 502);
+    reply = await fetch("https://api.igdb.com/v4/games", {method: "POST", body, headers: {
+      "Client-ID": env.IGDB_ID, "Authorization": `Bearer ${token}`, "Accept": "application/json",
+      "Content-Type": "text/plain"}});
+    if (reply.status !== 401) break;
+  }
+  const text = (await reply.text()).split(env.IGDB_ID).join("[hidden]");
+  if (!reply.ok) {
+    return new Response(text, {status: reply.status, headers: {"Content-Type": "text/plain"}});
+  }
+  const result = new Response(text, {headers: {"Content-Type": "application/json", "Cache-Control": "public, max-age=604800"}});
+  context.waitUntil(caches.default.put(cacheKey, result.clone()));
+  return result;
+}
+
+const RAWG_PREFIX = "/ps5/rawg/";
+const RAWG_PATHS = /^games(\/\d+(\/screenshots)?)?$/;
+
+async function rawg(request, env, url, context) {
+  if (request.headers.get("X-PS5-Batocera") !== "rawg-1") {
+    return answer({error: "This address only answers the AnyPS5 converter."}, 403);
+  }
+  if (!env.RAWG_KEY) {
+    return answer({error: "RAWG is not set up on this relay."}, 503);
+  }
+  const path = url.pathname.slice(RAWG_PREFIX.length);
+  if (!RAWG_PATHS.test(path)) {
+    return answer({error: "Not a RAWG page the add-on uses."}, 404);
+  }
+  const asked = new URLSearchParams(url.search);
+  asked.delete("key");
+  asked.sort();
+  const cacheKey = new Request(`${url.origin}${RAWG_PREFIX}${path}?${asked}`);
+  const cached = await caches.default.match(cacheKey);
+  if (cached) return cached;
+  const upstream = new URLSearchParams(asked);
+  upstream.set("key", env.RAWG_KEY);
+  const reply = await fetch(`https://api.rawg.io/api/${path}?${upstream}`, {headers: {"User-Agent": "ps5bato-relay"}});
+  // its "next page" addresses carry the key
+  const text = (await reply.text()).split(env.RAWG_KEY).join("[hidden]");
+  if (!reply.ok) {
+    return new Response(text, {status: reply.status, headers: {"Content-Type": "text/plain"}});
+  }
+  const result = new Response(text, {headers: {"Content-Type": "application/json", "Cache-Control": "public, max-age=604800"}});
+  context.waitUntil(caches.default.put(cacheKey, result.clone()));
+  return result;
+}
+
 export default {
   async fetch(request, env, context) {
     const url = new URL(request.url);
@@ -271,6 +364,12 @@ export default {
     }
     if (request.method === "GET" && url.pathname.startsWith(TGDB_PREFIX)) {
       return thegamesdb(request, env, url, context);
+    }
+    if (request.method === "GET" && url.pathname.startsWith(RAWG_PREFIX)) {
+      return rawg(request, env, url, context);
+    }
+    if (request.method === "POST" && url.pathname.startsWith("/ps5/igdb/")) {
+      return igdb(request, env, url, context);
     }
     const art = request.method === "GET" ? collection(url.pathname) : undefined;
     if (art) {

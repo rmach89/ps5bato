@@ -139,7 +139,7 @@ class Settings:
         needed = {"ps5bato": (), "screenscraper": ("SS_DEVID", "SS_DEVPASSWORD"), "igdb": ("IGDB_ID", "IGDB_SECRET"),
                   "thegamesdb": ("TGDB_KEY",), "launchbox": (), "steamgriddb": ("SGDB_KEY",),
                   "rawg": ("RAWG_KEY",), "giantbomb": ("GB_KEY",), "mobygames": ("MOBY_KEY",)}[site]
-        if site in ("screenscraper", "thegamesdb") and not all(self.get(key) for key in needed):
+        if site in ("screenscraper", "thegamesdb", "igdb", "rawg") and not all(self.get(key) for key in needed):
             # without a key of one's own, the add-on's is used through the relay
             return RELAY.startswith("https://")
         return all(self.get(key) for key in needed)
@@ -379,7 +379,8 @@ class IGDB:
 
     def find(self, title):
         s = self.settings
-        if self.token is None:
+        own = s.get("IGDB_ID") and s.get("IGDB_SECRET")
+        if self.token is None and own:
             answer = fetch_json("https://id.twitch.tv/oauth2/token", data=query(
                 client_id=s.get("IGDB_ID"), client_secret=s.get("IGDB_SECRET"), grant_type="client_credentials").encode())
             self.token = answer.get("access_token") or ""
@@ -390,10 +391,15 @@ class IGDB:
                   "release_dates.date, release_dates.platform, cover.image_id, screenshots.image_id, artworks.image_id, "
                   "involved_companies.developer, involved_companies.publisher, involved_companies.company.name, "
                   "multiplayer_modes.offlinemax;")
-        answer = fetch_json("https://api.igdb.com/v4/games",
-                            data=f'{fields} search "{words}"; where platforms = ({IGDB_PS5}); limit 20;'.encode(),
-                            headers={"Client-ID": s.get("IGDB_ID"), "Authorization": f"Bearer {self.token}",
-                                     "Accept": "application/json", "Content-Type": "text/plain"})
+        body = f'{fields} search "{words}"; where platforms = ({IGDB_PS5}); limit 20;'.encode()
+        if own:
+            answer = fetch_json("https://api.igdb.com/v4/games", data=body,
+                                headers={"Client-ID": s.get("IGDB_ID"), "Authorization": f"Bearer {self.token}",
+                                         "Accept": "application/json", "Content-Type": "text/plain"})
+        else:
+            # the add-on's own login, kept in the relay
+            answer = fetch_json(f"{RELAY.rstrip('/')}/ps5/igdb/games", data=body,
+                                headers={**IGDB_MARK, "Content-Type": "text/plain"})
         time.sleep(0.3)
         games = [g for g in answer if isinstance(g, dict) and g.get("name")] if isinstance(answer, list) else []
         return best(title, [([g["name"], *(n.get("name", "") for n in g.get("alternative_names") or [])], self.read(g))
@@ -500,7 +506,11 @@ class RAWG:
         self.key = settings.get("RAWG_KEY")
 
     def ask(self, path, **values):
-        answer = fetch_json(self.API + path + "?" + query(key=self.key, **values))
+        if self.key:
+            answer = fetch_json(self.API + path + "?" + query(key=self.key, **values))
+        else:
+            # the add-on's own key, kept in the relay
+            answer = fetch_json(f"{RELAY.rstrip('/')}/ps5/rawg/{path}?" + query(**values), headers=RAWG_MARK)
         time.sleep(0.3)
         return answer if isinstance(answer, dict) else {}
 
@@ -603,6 +613,8 @@ class MobyGames:
 RELAY = ""  # set by the add-on: the relay that hands out the private artwork repository
 RELAY_MARK = {"X-PS5-Batocera": "artwork-1"}  # the relay gives artwork only to requests that carry it
 TGDB_MARK = {"X-PS5-Batocera": "thegamesdb-1"}
+IGDB_MARK = {"X-PS5-Batocera": "igdb-1"}
+RAWG_MARK = {"X-PS5-Batocera": "rawg-1"}
 SS_MARK = {"X-PS5-Batocera": "screenscraper-1"}  # and asks ScreenScraper only for requests that carry this
 
 

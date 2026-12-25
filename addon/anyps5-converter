@@ -652,8 +652,8 @@ def scraper_accounts():
         values.append("" if secret else settings.get(key))
     # short lines, so the window fits on the screen
     code, answer = yad("--form", "--width=1100", "--columns=2", "--separator=\t", *fields, "--button=Cancel:1", "--button=Save:0",
-                       "--text=LaunchBox, ScreenScraper and TheGamesDB need no login. A ScreenScraper user name and password, or a\n"
-                       "TheGamesDB key of your own, are optional and give you your own limit. The others use your own logins (free, except MobyGames),\n"
+                       "--text=LaunchBox, ScreenScraper, IGDB, TheGamesDB and RAWG need no login. Logins of your own for them are\n"
+                       "optional and give you your own limit. The others use your own logins (free, except MobyGames),\n"
                        "which stay on this computer. Sites are asked from top to bottom. Artwork details from RAWG: "
                        "rawg.io", *values)
     if code != 0:

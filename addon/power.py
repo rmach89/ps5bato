@@ -14,7 +14,7 @@ CPU = SYS / "devices/system/cpu"
 TDP_TOOL = "batocera-amd-tdp"
 # Batocera's control center notes here that it changed something during the game
 LIVE_CHANGES = Path("/var/run/batocera-perf.changes")
-NAMES = ("powermode", "cpucluster", "tdp", "platformprofile", "videomode")
+NAMES = ("powermode", "batterymode", "cpucluster", "tdp", "platformprofile", "videomode")
 # mode -> (governors, energy preferences), best first
 MODES = {
     "highperformance": (("performance",), ("performance",)),
@@ -56,6 +56,14 @@ def set_best(files, choices_name, wanted):
             write(path, value)
 
 
+def on_battery():
+    """True when a battery is powering the computer, as on a handheld that is not plugged in."""
+    for supply in SYS.glob("class/power_supply/*"):
+        if read(supply / "type") == "Battery" and read(supply / "status") == "Discharging":
+            return True
+    return False
+
+
 def fast_cores():
     """The processors that are not slow efficiency cores, or None when all are alike."""
     speeds = {}
@@ -92,8 +100,11 @@ def applied(settings, shared):
         if settings.get("platformprofile"):
             set_best(profiles, "choices", (settings["platformprofile"],))
         profile_changed = any(read(path) != value for path, value in before)
-        if settings.get("powermode") in MODES:
-            wanted_governors, wanted_preferences = MODES[settings["powermode"]]
+        # on battery, Batocera's battery mode takes the place of the power mode
+        mode = (settings.get("batterymode") or shared.get("global.batterymode")) if on_battery() else None
+        mode = mode if mode in MODES else settings.get("powermode")
+        if mode in MODES:
+            wanted_governors, wanted_preferences = MODES[mode]
             set_best(governors, "scaling_available_governors", wanted_governors)
             set_best(preferences, "energy_performance_available_preferences", wanted_preferences)
         power = watts(limit, settings["tdp"]) if limit and settings.get("tdp") else None

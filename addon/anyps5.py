@@ -1340,8 +1340,10 @@ def launch_game(arguments, batocera=False):
         if emulator in ("kytyps5", "kytyplus"):
             title_id = read_metadata(files, "")[1] if files.is_dir() else ""
             own, extra = kyty_settings.saved(folder, USERDATA / "system", files, title_id)
-            # what is set in EmulationStation wins over Kyty's own window
+            # what is set in EmulationStation wins over Kyty's own window, and Batocera's language comes last
             settings = {**own, **settings}
+            if not settings.get("language") and emulators.system_language(BATOCERA_CONF):
+                settings["language"] = emulators.system_language(BATOCERA_CONF)
         command = emulators.command(emulator, folder, files, settings, cpu_info()[0] == "AuthenticAMD") + extra
         if emulator in ("kytyps5", "kytyplus"):
             command = emulators.only_known(command)

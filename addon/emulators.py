@@ -207,6 +207,28 @@ def read_shared(path):
     return {key.strip(): value.strip() for key, value in pairs}
 
 
+# Batocera's system language -> the console language Kyty uses
+BATOCERA_LANGUAGES = {"ja_JP": "0", "en_US": "1", "fr_FR": "2", "es_ES": "3", "de_DE": "4", "it_IT": "5",
+                      "nl_NL": "6", "pt_PT": "7", "ru_RU": "8", "ko_KR": "9", "zh_TW": "10", "zh_CN": "11",
+                      "fi_FI": "12", "sv_SE": "13", "da_DK": "14", "nb_NO": "15", "nn_NO": "15", "pl_PL": "16",
+                      "pt_BR": "17", "en_GB": "18", "tr_TR": "19", "es_MX": "20", "fr_CA": "22", "cs_CZ": "23",
+                      "hu_HU": "24", "el_GR": "25", "ro_RO": "26", "th_TH": "27", "vi_VN": "28", "id_ID": "29"}
+
+
+def system_language(path):
+    """Batocera's own language as a Kyty console language, or "" when there is none to match."""
+    lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines() if Path(path).is_file() else []
+    locale = next((line.split("=", 1)[1].strip() for line in lines if line.startswith("system.language=")), "")
+    locale = locale.split(".")[0]
+    if locale in BATOCERA_LANGUAGES:
+        return BATOCERA_LANGUAGES[locale]
+    if locale.startswith("ar"):
+        return "21"
+    # another country with the same language, such as es_AR
+    same = [value for key, value in BATOCERA_LANGUAGES.items() if key.split("_")[0] == locale.split("_")[0]]
+    return same[0] if locale and same else ""
+
+
 def read_game(path, system, rom):
     """Only the settings made for this one game in batocera.conf."""
     game = os.path.basename(rom.rstrip("/")).replace("=", "").replace("#", "")

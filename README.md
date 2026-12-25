@@ -87,9 +87,10 @@ game list.
 **Choosing an emulator:** a converted game starts in AnyPS5, any other game in KytyPS5. To use another one for a game,
 hold the button on it > Advanced game options > Emulator; that choice is always kept. To change the default for games
 that are not converted, use the PlayStation 5 system's advanced options. The same menu has each emulator's display,
-graphics and other options, and Batocera's own power mode, CPU cores, thermal profile, Ryzen TDP and video mode. Those
-apply only while the game runs and are put back afterwards. Options your PC or Batocera version does not support are
-not shown.
+graphics and other options, and Batocera's own power mode, battery mode (on handhelds), CPU cores, thermal profile,
+Ryzen TDP and video mode. Those apply only while the game runs and are put back afterwards. Options your PC or Batocera
+version does not support are not shown. KytyPS5 and KytyPlus use Batocera's language as the console language unless
+you choose another one.
 
 KytyPS5, KytyPlus and SharpEmu have their own F1 entries, which open their own windows. What you set
 in a Kyty window, controls included, also applies to games started from EmulationStation, unless EmulationStation's

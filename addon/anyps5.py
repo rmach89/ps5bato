@@ -1576,6 +1576,11 @@ def log_relay():
     return read_conf().get("LOG_RELAY", LOG_RELAY).strip()
 
 
+# the add-on's own artwork and its ScreenScraper developer ID come through the same relay as the logs
+with contextlib.suppress(OSError, ValueError):
+    scraper.RELAY = log_relay()
+
+
 def hide_private(text):
     """Blanks logins and other personal details, as a sent log is public."""
     settings = scraper_settings()

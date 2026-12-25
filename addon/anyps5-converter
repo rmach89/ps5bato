@@ -627,7 +627,8 @@ def mix_style():
 
 def scraper_accounts():
     settings = anyps5.scraper_settings()
-    keys = [("SS_DEVID", "ScreenScraper developer ID"), ("SS_DEVPASSWORD", "ScreenScraper developer password"),
+    keys = [("SS_DEVID", "ScreenScraper developer ID (optional)"),
+            ("SS_DEVPASSWORD", "ScreenScraper developer password (optional)"),
             ("SS_USER", "ScreenScraper user name"), ("SS_PASSWORD", "ScreenScraper password"),
             ("IGDB_ID", "IGDB (Twitch) client ID"), ("IGDB_SECRET", "IGDB (Twitch) client secret"),
             ("TGDB_KEY", "TheGamesDB API key"), ("SGDB_KEY", "SteamGridDB API key"), ("RAWG_KEY", "RAWG API key"),
@@ -651,7 +652,8 @@ def scraper_accounts():
         values.append("" if secret else settings.get(key))
     # short lines, so the window fits on the screen
     code, answer = yad("--form", "--width=1100", "--columns=2", "--separator=\t", *fields, "--button=Cancel:1", "--button=Save:0",
-                       "--text=LaunchBox needs no login. The others use your own logins (free, except MobyGames),\n"
+                       "--text=LaunchBox and ScreenScraper need no login: a ScreenScraper user name and password are optional\n"
+                       "and give you your own daily limit. The others use your own logins (free, except MobyGames),\n"
                        "which stay on this computer. Sites are asked from top to bottom. Artwork details from RAWG: "
                        "rawg.io", *values)
     if code != 0:

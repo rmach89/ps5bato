@@ -139,6 +139,9 @@ class Settings:
         needed = {"ps5bato": (), "screenscraper": ("SS_DEVID", "SS_DEVPASSWORD"), "igdb": ("IGDB_ID", "IGDB_SECRET"),
                   "thegamesdb": ("TGDB_KEY",), "launchbox": (), "steamgriddb": ("SGDB_KEY",),
                   "rawg": ("RAWG_KEY",), "giantbomb": ("GB_KEY",), "mobygames": ("MOBY_KEY",)}[site]
+        if site == "screenscraper" and not all(self.get(key) for key in needed):
+            # without a developer ID of one's own, the add-on's is used through the relay
+            return RELAY.startswith("https://")
         return all(self.get(key) for key in needed)
 
 
@@ -240,10 +243,16 @@ class ScreenScraper:
 
     def find(self, title):
         s = self.settings
-        answer = fetch_json("https://api.screenscraper.fr/api2/jeuRecherche.php?" + query(
-            devid=s.get("SS_DEVID"), devpassword=s.get("SS_DEVPASSWORD"), softname="ps5bato", output="json",
-            ssid=s.get("SS_USER"), sspassword=s.get("SS_PASSWORD"), systemeid=SCREENSCRAPER_PS5,
-            recherche=words_to_search(title)))
+        asked = {"output": "json", "systemeid": SCREENSCRAPER_PS5, "recherche": words_to_search(title)}
+        if s.get("SS_USER") and s.get("SS_PASSWORD"):
+            asked.update(ssid=s.get("SS_USER"), sspassword=s.get("SS_PASSWORD"))  # the person's own daily limit
+        if s.get("SS_DEVID") and s.get("SS_DEVPASSWORD"):
+            answer = fetch_json("https://api.screenscraper.fr/api2/jeuRecherche.php?" + query(
+                devid=s.get("SS_DEVID"), devpassword=s.get("SS_DEVPASSWORD"), softname="ps5bato", **asked))
+        else:
+            # the add-on's developer ID, which the relay adds; picture links come back through the relay too
+            answer = fetch_json(RELAY.rstrip("/") + "/ps5/screenscraper/jeuRecherche.php?" + query(**asked),
+                                headers=SS_MARK)
         time.sleep(1)
         games = [g for g in (answer.get("response") or {}).get("jeux") or [] if isinstance(g, dict) and g.get("noms")]
         return best(title, [([n.get("text", "") for n in g["noms"]], self.read(g)) for g in games])
@@ -589,6 +598,7 @@ class MobyGames:
 
 RELAY = ""  # set by the add-on: the relay that hands out the private artwork repository
 RELAY_MARK = {"X-PS5-Batocera": "artwork-1"}  # the relay gives artwork only to requests that carry it
+SS_MARK = {"X-PS5-Batocera": "screenscraper-1"}  # and asks ScreenScraper only for requests that carry this
 
 
 class PS5Bato:
@@ -666,7 +676,9 @@ def save_media(url, folder, stem):
         except OSError:
             raise SiteError("not found") from None
     else:
-        mark = RELAY_MARK if RELAY and url.startswith(RELAY.rstrip("/") + "/artwork/") else None
+        base = RELAY.rstrip("/")
+        mark = (RELAY_MARK if RELAY and url.startswith(base + "/artwork/")
+                else SS_MARK if RELAY and url.startswith(base + "/ps5/screenscraper/") else None)
         body = fetch(url, headers=mark, limit=MAX_VIDEO if stem.endswith(("-video", "-manual")) else MAX_PICTURE,
                      timeout=90)
     extension = (".png" if body.startswith(b"\x89PNG") else ".jpg" if body.startswith(b"\xff\xd8\xff")

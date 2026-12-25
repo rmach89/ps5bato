@@ -180,7 +180,7 @@ back. Templates use Skraper's mix format; add your own as a folder with a `templ
 
 | Site | What it needs, under **Settings > Artwork sites and logins** |
 |---|---|
-| ScreenScraper | A developer ID and password, requested on the ScreenScraper forum, and your own account |
+| ScreenScraper | Nothing: it works through the add-on's own developer ID. Your free ScreenScraper account (user name and password) is optional and gives you your own daily limit; a developer ID of your own can still be entered |
 | LaunchBox | Nothing. Downloads its database (about 110 MB) at most every two weeks |
 | IGDB | A free client ID and secret from https://dev.twitch.tv/console/apps |
 | TheGamesDB | An API key from TheGamesDB |

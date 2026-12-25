@@ -11,6 +11,8 @@
 // and asks ScreenScraper for Switch 2 for Batocera with the add-on's developer login, which stays here:
 //   GET /switch2/screenscraper/<page>?<ScreenScraper's own query, without devid, devpassword or softname>
 // and the same for the AnyPS5 converter at /ps5/screenscraper/<page> (with X-PS5-Batocera: screenscraper-1)
+// and asks TheGamesDB for the AnyPS5 converter with the add-on's API key, which stays here:
+//   GET /ps5/thegamesdb/<path>?<TheGamesDB's own query, without apikey>   (with X-PS5-Batocera: thegamesdb-1)
 // Picture addresses in its answers are rewritten to come back through here, because ScreenScraper puts the
 // developer login in each of them.
 //
@@ -28,6 +30,7 @@
 //   SS_SOFTNAME         text, optional: the software name sent to ScreenScraper, switch2bato when not set
 //   SS_PS5_SOFTNAME     text, optional: the same for the AnyPS5 converter, ps5bato when not set
 //   SS_LIMIT            optional rate limiting binding: limits each computer's ScreenScraper requests
+//   TGDB_KEY            secret, optional: TheGamesDB API key (without it, /ps5/thegamesdb/ is off)
 //   LIMITS        optional KV namespace binding: limits each computer to 5 logs a day
 
 const MAX_BODY = 60000; // GitHub allows 65536 characters in an issue
@@ -214,12 +217,60 @@ async function screenscraper(request, env, url, context, app) {
   return result;
 }
 
+const TGDB_PREFIX = "/ps5/thegamesdb/";
+const TGDB_PATHS = new Set(["Games/ByGameName", "Games/Images"]);
+
+async function thegamesdb(request, env, url, context) {
+  if (request.headers.get("X-PS5-Batocera") !== "thegamesdb-1") {
+    return answer({error: "This address only answers the AnyPS5 converter."}, 403);
+  }
+  if (!env.TGDB_KEY) {
+    return answer({error: "TheGamesDB is not set up on this relay."}, 503);
+  }
+  const path = url.pathname.slice(TGDB_PREFIX.length);
+  if (!TGDB_PATHS.has(path)) {
+    return answer({error: "Not a TheGamesDB page the add-on uses."}, 404);
+  }
+  const asked = new URLSearchParams(url.search);
+  asked.delete("apikey");
+  asked.sort();
+  // the same search from everyone is asked once a week, which saves the key's monthly allowance
+  const cacheKey = new Request(`${url.origin}${TGDB_PREFIX}${path}?${asked}`);
+  const cached = await caches.default.match(cacheKey);
+  if (cached) return cached;
+  const upstream = new URLSearchParams(asked);
+  upstream.set("apikey", env.TGDB_KEY);
+  const reply = await fetch(`https://api.thegamesdb.net/v1/${path}?${upstream}`, {
+    headers: {"User-Agent": "ps5bato-relay"},
+  });
+  let text = (await reply.text()).split(env.TGDB_KEY).join("[hidden]");
+  if (!reply.ok) {
+    return new Response(text, {status: reply.status, headers: {"Content-Type": "text/plain"}});
+  }
+  // how much of the key's allowance is left is not the app's business
+  try {
+    const data = JSON.parse(text);
+    delete data.remaining_monthly_allowance;
+    delete data.extra_allowance;
+    delete data.allowance_refresh_timer;
+    text = JSON.stringify(data);
+  } catch (error) {
+    return answer({error: "TheGamesDB gave an answer that could not be read."}, 502);
+  }
+  const result = new Response(text, {headers: {"Content-Type": "application/json", "Cache-Control": "public, max-age=604800"}});
+  context.waitUntil(caches.default.put(cacheKey, result.clone()));
+  return result;
+}
+
 export default {
   async fetch(request, env, context) {
     const url = new URL(request.url);
     const ss = request.method === "GET" ? ssApp(url.pathname) : undefined;
     if (ss) {
       return screenscraper(request, env, url, context, ss);
+    }
+    if (request.method === "GET" && url.pathname.startsWith(TGDB_PREFIX)) {
+      return thegamesdb(request, env, url, context);
     }
     const art = request.method === "GET" ? collection(url.pathname) : undefined;
     if (art) {

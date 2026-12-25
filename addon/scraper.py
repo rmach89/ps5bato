@@ -139,8 +139,8 @@ class Settings:
         needed = {"ps5bato": (), "screenscraper": ("SS_DEVID", "SS_DEVPASSWORD"), "igdb": ("IGDB_ID", "IGDB_SECRET"),
                   "thegamesdb": ("TGDB_KEY",), "launchbox": (), "steamgriddb": ("SGDB_KEY",),
                   "rawg": ("RAWG_KEY",), "giantbomb": ("GB_KEY",), "mobygames": ("MOBY_KEY",)}[site]
-        if site == "screenscraper" and not all(self.get(key) for key in needed):
-            # without a developer ID of one's own, the add-on's is used through the relay
+        if site in ("screenscraper", "thegamesdb") and not all(self.get(key) for key in needed):
+            # without a key of one's own, the add-on's is used through the relay
             return RELAY.startswith("https://")
         return all(self.get(key) for key in needed)
 
@@ -426,7 +426,11 @@ class TheGamesDB:
         self.key = settings.get("TGDB_KEY")
 
     def ask(self, path, **values):
-        answer = fetch_json(f"https://api.thegamesdb.net/v1/{path}?" + query(apikey=self.key, **values))
+        if self.key:
+            answer = fetch_json(f"https://api.thegamesdb.net/v1/{path}?" + query(apikey=self.key, **values))
+        else:
+            # the add-on's own key, kept in the relay
+            answer = fetch_json(f"{RELAY.rstrip('/')}/ps5/thegamesdb/{path}?" + query(**values), headers=TGDB_MARK)
         time.sleep(0.5)
         return answer if isinstance(answer, dict) else {}
 
@@ -598,6 +602,7 @@ class MobyGames:
 
 RELAY = ""  # set by the add-on: the relay that hands out the private artwork repository
 RELAY_MARK = {"X-PS5-Batocera": "artwork-1"}  # the relay gives artwork only to requests that carry it
+TGDB_MARK = {"X-PS5-Batocera": "thegamesdb-1"}
 SS_MARK = {"X-PS5-Batocera": "screenscraper-1"}  # and asks ScreenScraper only for requests that carry this
 
 

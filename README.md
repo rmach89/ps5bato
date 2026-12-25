@@ -188,7 +188,7 @@ back. Templates use Skraper's mix format; add your own as a folder with a `templ
 | ScreenScraper | Nothing: it works through the add-on's own developer ID. Your free ScreenScraper account (user name and password) is optional and gives you your own daily limit; a developer ID of your own can still be entered |
 | LaunchBox | Nothing. Downloads its database (about 110 MB) at most every two weeks |
 | IGDB | A free client ID and secret from https://dev.twitch.tv/console/apps |
-| TheGamesDB | An API key from TheGamesDB |
+| TheGamesDB | Nothing: it works through the add-on's own key. A key of your own from TheGamesDB is optional and gives you your own monthly limit |
 | SteamGridDB | A free API key: sign in at https://www.steamgriddb.com with Steam, then Preferences > API |
 | RAWG | A free API key from https://rawg.io/apidocs (20,000 requests a month) |
 | Giant Bomb | A free API key from https://www.giantbomb.com/api/ |

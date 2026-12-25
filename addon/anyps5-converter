@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import anyps5  # noqa: E402
 import pad  # noqa: E402
 
-ICON = str(anyps5.HOME / "anyps5.png")
+ICON = str(anyps5.HOME / anyps5.app_icon())
 # Started under this name, so Batocera's window manager matches the windows to anyps5-converter.desktop and shows
 # the AnyPS5 icon in the title bar and taskbar (it ignores --window-icon on Wayland)
 YAD = shutil.which("yad") or "yad"

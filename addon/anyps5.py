@@ -118,9 +118,16 @@ def anyps5_supported():
     return major is None or major >= ANYPS5_MIN_BATOCERA
 
 
+def app_icon():
+    """The converter's icon: the PS5 Scraper one where AnyPS5 does not work, since there it only scrapes."""
+    return "anyps5.png" if anyps5_supported() else "ps5-scraper.png"
+
+
 def links():
-    """LINKS, without the right-click convert where AnyPS5 does not work."""
-    return {path: name for path, name in LINKS.items() if anyps5_supported() or path != CONVERT_LINK}
+    """LINKS, without the right-click convert where AnyPS5 does not work, and with that Batocera's icon."""
+    chosen = {path: name for path, name in LINKS.items() if anyps5_supported() or path != CONVERT_LINK}
+    chosen["usr/share/icons/batocera/anyps5.png"] = app_icon()
+    return chosen
 
 
 class AddonError(Exception):
@@ -1576,7 +1583,7 @@ def maintain():
 
 
 def unlink():
-    for path, name in LINKS.items():
+    for path, name in [*LINKS.items(), *links().items()]:
         target = ROOT / path
         if target.is_symlink() and os.readlink(target) == str(HOME / name):
             target.unlink()

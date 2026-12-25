@@ -756,13 +756,23 @@ SETTINGS = {
 }
 
 
+# only where AnyPS5 works (Batocera 43 and newer)
+ANYPS5_ONLY = {"Switch AnyPS5 between stable and nightly", "Go back to the previous AnyPS5",
+               "Convert a game folder", "Convert games again"}
+
+
+def offered(choices):
+    """The choices this Batocera can use."""
+    return [choice for choice in choices if anyps5.anyps5_supported() or choice not in ANYPS5_ONLY]
+
+
 def settings():
     """The setup choices, in one window, so the main menu stays short."""
     place = None
     while True:
         code, choice, place = yad_staying(
             ["--list", "--no-headers", "--width=640", "--height=420", "--separator=", "--column=Setting",
-             "--text=<b>Settings</b>", "--button=Back:1", "--button=Open:0", *SETTINGS], place)
+             "--text=<b>Settings</b>", "--button=Back:1", "--button=Open:0", *offered(SETTINGS)], place)
         if code != 0 or choice not in SETTINGS:
             return
         SETTINGS[choice]()
@@ -783,6 +793,8 @@ ACTIONS = {
 def version_lines():
     """What is installed right now, not what the setting asks for."""
     version = anyps5.runtime_version()
+    if not anyps5.anyps5_supported():
+        return "AnyPS5 needs Batocera 43+", f"This is Batocera {anyps5.batocera_major()}"
     if not version:
         return "AnyPS5 not installed", ""
     nightly = anyps5.NIGHTLY.fullmatch(version)
@@ -1002,7 +1014,12 @@ def main():
     style_windows()
     pad.start()
     if len(sys.argv) > 1:
-        convert(sys.argv[1])
+        if anyps5.anyps5_supported():
+            convert(sys.argv[1])
+        else:
+            show("AnyPS5 does not work on this Batocera",
+                 f"Converting needs Batocera {anyps5.ANYPS5_MIN_BATOCERA} or newer, and this is Batocera "
+                 f"{anyps5.batocera_major()}. Play the game folder in KytyPS5, KytyPlus or SharpEmu instead.")
         return
     check_for_updates()
     try:
@@ -1012,7 +1029,7 @@ def main():
     except (OSError, ValueError, anyps5.ET.ParseError):
         pass
     while True:
-        rows = list(ACTIONS)
+        rows = offered(ACTIONS)
         answer = side_by_side_menu(rows)
         if answer is not None:
             code, choice = answer

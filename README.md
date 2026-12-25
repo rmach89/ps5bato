@@ -12,9 +12,13 @@ An unofficial add-on that puts PlayStation 5 in EmulationStation. It installs:
 All four are experimental, and most games do not run properly yet. Everything lives in `/userdata`.
 Batocera's own files are not changed.
 
-You need an x86_64 PC with AVX2 and Vulkan 1.3, Batocera 44 (earlier versions may work), and games that are already
+You need an x86_64 PC with AVX2 and Vulkan 1.3, Batocera 44 (43 may work), and games that are already
 extracted and decrypted. No games, firmware or keys are included. With AMD or Intel graphics, AnyPS5 is faster when
 Batocera has `/dev/udmabuf`; the installer says whether yours does.
+
+**AnyPS5 does not work on Batocera 42.** There the installer leaves AnyPS5 out and sets up everything else: KytyPS5,
+KytyPlus, SharpEmu, the PlayStation 5 system and the artwork tools. The convert choices are hidden. After moving to
+Batocera 43 or newer, **Update everything** adds AnyPS5.
 
 **About `/dev/udmabuf`:** Batocera's releases do not include it, and this add-on cannot add it: it is part of the
 Linux kernel, so Batocera has to turn it on in its own kernel (`CONFIG_UDMABUF`). In December 2026 it is turned on in

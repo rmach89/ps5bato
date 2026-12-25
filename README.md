@@ -16,9 +16,9 @@ You need an x86_64 PC with AVX2 and Vulkan 1.3, Batocera 44 (43 may work), and g
 extracted and decrypted. No games, firmware or keys are included. With AMD or Intel graphics, AnyPS5 is faster when
 Batocera has `/dev/udmabuf`; the installer says whether yours does.
 
-**AnyPS5 does not work on Batocera 42.** There the installer leaves AnyPS5 out and sets up everything else: KytyPS5,
-KytyPlus, SharpEmu, the PlayStation 5 system and the artwork tools. The convert choices are hidden. After moving to
-Batocera 43 or newer, **Update everything** adds AnyPS5.
+**Batocera 42 and older:** AnyPS5 does not work there, so the installer only sets up the artwork scraper, with its
+own icon. AnyPS5 and the emulators are left out, and the converter's menu only has the artwork choices. After moving
+to Batocera 43 or newer, **Update everything** adds the rest.
 
 **About `/dev/udmabuf`:** Batocera's releases do not include it, and this add-on cannot add it: it is part of the
 Linux kernel, so Batocera has to turn it on in its own kernel (`CONFIG_UDMABUF`). In December 2026 it is turned on in

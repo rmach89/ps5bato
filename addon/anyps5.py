@@ -1185,6 +1185,20 @@ def link_emulator_saves(key):
                 local.symlink_to(saved, target_is_directory=True)
 
 
+def list_icon(key):
+    """The emulator's icon at list size, for a yad list."""
+    icon = HOME / f"{key}.png"
+    small = Path(tempfile.gettempdir()) / f"ps5-{key}-24.png"
+    try:
+        from PIL import Image
+        if not small.is_file() or small.stat().st_mtime < icon.stat().st_mtime:
+            with Image.open(icon) as picture:
+                picture.convert("RGBA").resize((24, 24), Image.LANCZOS).save(small)
+        return str(small)
+    except (ImportError, OSError, ValueError):
+        return str(icon)
+
+
 def open_kyty():
     """The Kyty F1 entry: asks whether to open KytyPS5 or KytyPlus, or opens the only one installed."""
     builds = [key for key in KYTY_BUILDS if installed(key)]
@@ -1197,9 +1211,10 @@ def open_kyty():
     # named after the F1 entry, so the title bar shows its icon
     answer = subprocess.run(["kyty", "--list", "--title=Kyty", f"--window-icon={icon}", "--center", "--borders=14",
                              "--width=420", "--height=300", "--text=Which Kyty build do you want to open?",
-                             "--column=Build", "--column=key:HD", "--print-column=2", "--separator=",
+                             "--column=:IMG", "--column=Build", "--column=key:HD", "--print-column=3", "--separator=",
                              "--button=yad-cancel:1", "--button=yad-ok:0",
-                             *[part for key in builds for part in (emulators.EMULATORS[key].name, key)]],
+                             *[part for key in builds for part in (list_icon(key), emulators.EMULATORS[key].name,
+                                                                    key)]],
                             executable=shutil.which("yad") or "yad", env=environment, capture_output=True, text=True,
                             check=False)
     chosen = answer.stdout.strip()

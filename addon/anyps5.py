@@ -1198,7 +1198,7 @@ def open_kyty():
     answer = subprocess.run(["kyty", "--list", "--title=Kyty", f"--window-icon={icon}", "--center", "--borders=14",
                              "--width=420", "--height=300", "--text=Which Kyty build do you want to open?",
                              "--column=Build", "--column=key:HD", "--print-column=2", "--separator=",
-                             "--button=Cancel:1", "--button=OK:0",
+                             "--button=yad-cancel:1", "--button=yad-ok:0",
                              *[part for key in builds for part in (emulators.EMULATORS[key].name, key)]],
                             executable=shutil.which("yad") or "yad", env=environment, capture_output=True, text=True,
                             check=False)
@@ -1215,7 +1215,7 @@ def open_emulator(key, name=None):
         icon = HOME / f"{key}.png"
         # named after the emulator's F1 entry, so the title bar shows its icon
         subprocess.run([name or key, "--title", emulator.name, f"--window-icon={icon}", f"--image={icon}", "--center",
-                        "--borders=14", "--button=OK:0", "--text",
+                        "--borders=14", "--button=yad-ok:0", "--text",
                         f"{emulator.name} is not installed. Install the add-on again while online."],
                        executable=shutil.which("yad") or "yad", check=False)
         return 1

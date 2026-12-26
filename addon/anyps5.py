@@ -88,12 +88,20 @@ CPU_FLAGS = ("avx2", "fma", "f16c", "bmi1", "bmi2", "movbe", "abm")
 # written by the game beside app.elf; kept in /userdata/saves/ps5
 SAVE_DIRS = ("_sd", "_trophy")
 
+KYTY_BUILDS = ("kytyps5", "kytyplus")
+# F1 entries from earlier versions, taken away when found
+OLD_LINKS = {"usr/share/applications/kytyps5.desktop": "kytyps5.desktop",
+             "usr/share/applications/kytyplus.desktop": "kytyplus.desktop"}
+
 # system path -> file in the add-on folder; / is rebuilt at every boot, so the service recreates these
 LINKS = {
     "usr/bin/anyps5-converter": "anyps5-converter",
     "usr/share/applications/anyps5-converter.desktop": "anyps5-converter.desktop",
     "usr/share/icons/batocera/anyps5.png": "anyps5.png",
-    **{f"usr/share/applications/{key}.desktop": f"{key}.desktop" for key in emulators.EMULATORS},
+    # KytyPS5 and KytyPlus share one F1 entry, which asks which one to open
+    **{f"usr/share/applications/{key}.desktop": f"{key}.desktop" for key in emulators.EMULATORS
+       if key not in KYTY_BUILDS},
+    "usr/share/applications/kyty.desktop": "kyty.desktop",
     **{f"usr/share/icons/batocera/{key}.png": f"{key}.png" for key in emulators.EMULATORS},
     "usr/share/file-manager/actions/ps5.anyps5.convert.desktop": "ps5.anyps5.convert.desktop",
 }
@@ -1177,13 +1185,36 @@ def link_emulator_saves(key):
                 local.symlink_to(saved, target_is_directory=True)
 
 
-def open_emulator(key):
+def open_kyty():
+    """The Kyty F1 entry: asks whether to open KytyPS5 or KytyPlus, or opens the only one installed."""
+    builds = [key for key in KYTY_BUILDS if installed(key)]
+    if len(builds) < 2:
+        return open_emulator(builds[0] if builds else KYTY_BUILDS[0], name="kyty")
+    environment = dict(os.environ)
+    use_x11(environment)
+    environment["GDK_BACKEND"] = "x11"
+    icon = HOME / "kytyps5.png"
+    # named after the F1 entry, so the title bar shows its icon
+    answer = subprocess.run(["kyty", "--list", "--title=Kyty", f"--window-icon={icon}", "--center", "--borders=14",
+                             "--width=420", "--height=300", "--text=Which Kyty build do you want to open?",
+                             "--column=Build", "--column=key:HD", "--print-column=2", "--separator=",
+                             "--button=Cancel:1", "--button=OK:0",
+                             *[part for key in builds for part in (emulators.EMULATORS[key].name, key)]],
+                            executable=shutil.which("yad") or "yad", env=environment, capture_output=True, text=True,
+                            check=False)
+    chosen = answer.stdout.strip()
+    if answer.returncode != 0 or chosen not in builds:
+        return 0
+    return open_emulator(chosen)
+
+
+def open_emulator(key, name=None):
     """The emulator's own window, from the F1 menu."""
     emulator = emulators.EMULATORS[key]
     if not installed(key):
         icon = HOME / f"{key}.png"
         # named after the emulator's F1 entry, so the title bar shows its icon
-        subprocess.run([key, "--title", emulator.name, f"--window-icon={icon}", f"--image={icon}", "--center",
+        subprocess.run([name or key, "--title", emulator.name, f"--window-icon={icon}", f"--image={icon}", "--center",
                         "--borders=14", "--button=OK:0", "--text",
                         f"{emulator.name} is not installed. Install the add-on again while online."],
                        executable=shutil.which("yad") or "yad", check=False)
@@ -1476,6 +1507,10 @@ def make_links(links):
 
 
 def link():
+    for path, name in OLD_LINKS.items():
+        old = ROOT / path
+        if old.is_symlink() and os.readlink(old) == str(HOME / name):
+            old.unlink()
     make_links({ROOT / path: name for path, name in links().items()})
     for name in ("es_systems_ps5.cfg", "es_features_ps5.cfg"):
         # another PS5 add-on's uninstaller may have removed them
@@ -1592,7 +1627,7 @@ def maintain():
 
 
 def unlink():
-    for path, name in [*LINKS.items(), *links().items()]:
+    for path, name in [*LINKS.items(), *links().items(), *OLD_LINKS.items()]:
         target = ROOT / path
         if target.is_symlink() and os.readlink(target) == str(HOME / name):
             target.unlink()
@@ -2191,6 +2226,8 @@ def main(arguments):
             return launch(rest)
         if command == "run" and os.environ.get("ANYPS5_OPTIONS"):
             return run_for_batocera()
+        if command == "open" and rest and rest[0] == "kyty":
+            return open_kyty()
         if command == "open" and rest and rest[0] in emulators.EMULATORS:
             return open_emulator(rest[0])
         if command == "stop":

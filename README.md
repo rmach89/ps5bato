@@ -92,7 +92,8 @@ Ryzen TDP and video mode. Those apply only while the game runs and are put back 
 version does not support are not shown. KytyPS5 and KytyPlus use Batocera's language as the console language unless
 you choose another one.
 
-KytyPS5, KytyPlus and SharpEmu have their own F1 entries, which open their own windows. What you set
+SharpEmu has its own F1 entry, and KytyPS5 and KytyPlus share one called Kyty, which asks which one to open
+(or opens the only one installed). They open the emulators' own windows. What you set
 in a Kyty window, controls included, also applies to games started from EmulationStation, unless EmulationStation's
 own options say otherwise. SharpEmu's window settings apply only to games started there.
 

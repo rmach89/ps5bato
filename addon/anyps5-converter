@@ -869,7 +869,7 @@ def tall_picture():
             line += 24
         waiting = unscraped()
         if waiting:
-            draw.text((4, line), f"{waiting} new game{'s' if waiting != 1 else ''} to scrape", fill="#e5343f",
+            draw.text((4, line), f"{waiting} game{'s' if waiting != 1 else ''} without artwork", fill="#e5343f",
                       font=font)
         target = os.path.join(tempfile.gettempdir(), "anyps5-window-side.png")
         picture.save(target)
@@ -957,7 +957,7 @@ def heading():
     note = "\n<span foreground='#2ec4a7'>Update available</span>" if names else ""
     waiting = unscraped()
     if waiting:
-        note += f"\n<span foreground='#e5343f'>{waiting} new game{'s' if waiting != 1 else ''} to scrape</span>"
+        note += f"\n<span foreground='#e5343f'>{waiting} game{'s' if waiting != 1 else ''} without artwork</span>"
     about = ("Convert decrypted PS5 games so they run on this PC." if anyps5.anyps5_supported()
              else "Get artwork and details for your PS5 games.")
     return (f"<span size='large'><b>{html.escape(anyps5.app_name())}</b></span>\n{about}\n\n"

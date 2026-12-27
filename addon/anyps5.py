@@ -753,8 +753,8 @@ def package_info(tool, path):
     answer = subprocess.run([str(tool), "info", str(path)], capture_output=True, text=True, errors="replace",
                             env={**os.environ, "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT": "1"}, check=False)
     if answer.returncode == 3:
-        raise AddonError("It cannot be unpacked: it is a retail package, encrypted with the console's keys, "
-                         "or it is damaged. Only fake packages (fPKG) can be unpacked.")
+        reason = (answer.stderr.strip().splitlines() or [""])[-1]
+        raise AddonError(f"It could not be opened as a package, so it may be damaged. {reason}".strip())
     if answer.returncode != 0:
         raise AddonError((answer.stderr.strip().splitlines() or ["The extractor failed."])[-1])
     try:
@@ -808,6 +808,9 @@ def unpack_games(packages, report=None):
             if not info.get("game"):
                 raise AddonError("This is an update or DLC, not a game: put it in "
                                  f"{content.UPDATES if str(info.get('category', '')).startswith('gp') else content.DLC}.")
+            if not info.get("readable", True):
+                raise AddonError("Its files cannot be read: it is a retail package, encrypted with the console's "
+                                 "keys. Only fake packages (fPKG) can be unpacked.")
             title = info.get("title") or path.stem
             target = ROMS / safe_name(title, re.sub(r"[^A-Za-z0-9_-]", "", info.get("titleId") or ""))
             if target.exists():
@@ -836,12 +839,35 @@ def unpack_content(packages, report=None):
             info = package_info(tool, path)
             if info.get("game"):
                 raise AddonError(f"This is a game, not an update or DLC: put it in {ROMS}.")
+            update = str(info.get("category") or "").lower().startswith("gp")
+            if not info.get("readable", True):
+                if update or not info.get("label"):
+                    raise AddonError("Its files cannot be read: it is a retail package, encrypted with the "
+                                     "console's keys. Only fake packages (fPKG) can be unpacked.")
+                # a DLC that is only a licence, such as an unlocker: its details are all the games need
+                licence_folder(target, info)
+                done.append(f"{path.name}: a licence only (no files inside), ready to add as owned DLC")
+                continue
             report.message(f"Unpacking {info.get('title') or path.stem}")
             unpack(tool, path, target, info.get("size") or 0, report)
             done.append(f"{path.name}: unpacked")
         except AddonError as error:
             problems.append(f"{path.name}: {error}")
     return done, problems
+
+
+def licence_folder(target, info):
+    """A DLC folder with only its details, the way an unpacked licence-only DLC looks: Kyty, SharpEmu and
+    AnyPS5 then count the DLC as owned."""
+    title = info.get("title") or info.get("label")
+    details = {"contentId": info["contentId"], "titleId": info.get("titleId") or "",
+               "localizedParameters": {"defaultLanguage": "en-US", "en-US": {"titleName": title}}}
+    work = target.with_name(f".{target.name}.unpacking")
+    shutil.rmtree(work, ignore_errors=True)
+    (work / "sce_sys").mkdir(parents=True)
+    (work / "sce_sys/param.json").write_text(json.dumps(details, ensure_ascii=False, indent=1) + "\n",
+                                             encoding="utf-8")
+    os.replace(work, target)
 
 
 def hide_in_gamelist(paths):

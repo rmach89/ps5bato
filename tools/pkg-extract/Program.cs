@@ -5,7 +5,9 @@
 // with SharpEmu's package reader (https://github.com/sharpemu/sharpemu, GPL-2.0-or-later).
 // Retail packages are encrypted with the console's keys and cannot be read.
 //
-//   ps5-pkg-extract info <file.pkg>               one line of JSON about the package
+//   ps5-pkg-extract info <file.pkg>               one line of JSON about the package; "readable" is false
+//                                                 when its files cannot be read: a retail package, or a DLC
+//                                                 that is only a licence (an unlocker)
 //   ps5-pkg-extract extract <file.pkg> <folder>   "@@progress <percent>" lines while it writes
 //
 // Exit codes: 0 done, 1 failed, 2 wrong arguments, 3 not a package this can read (retail or damaged).
@@ -33,7 +35,8 @@ if (!File.Exists(path))
 IGamePackage package;
 try
 {
-    package = GamePackage.Open(path);
+    // the info-only reader also opens packages whose files cannot be read, for their ids and title
+    package = args[0] == "info" ? GamePackage.OpenInfo(path) : GamePackage.Open(path);
 }
 catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
 {
@@ -44,14 +47,16 @@ using (package)
 {
     if (args[0] == "info")
     {
-        long size;
+        long size = 0;
+        string? reason = null;
         try
         {
             size = package.GetInstalledSize();
         }
-        catch (Exception error) when (error is IOException or InvalidDataException or NotSupportedException)
+        catch (Exception error) when (error is IOException or InvalidDataException or NotSupportedException
+                                      or InvalidOperationException)
         {
-            return Fail(3, $"This package is encrypted (a retail package) or damaged: {error.Message}");
+            reason = error.Message;
         }
 
         Console.WriteLine(JsonSerializer.Serialize(new Dictionary<string, object?>
@@ -63,6 +68,8 @@ using (package)
             ["game"] = package.IsGameApplication,
             ["label"] = package.EntitlementLabel,
             ["size"] = size,
+            ["readable"] = reason is null,
+            ["reason"] = reason,
         }));
         return 0;
     }

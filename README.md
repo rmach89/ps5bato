@@ -129,8 +129,8 @@ an AnyPS5 update. Turn updates off with `AUTO_UPDATE=no` in `/userdata/system/ad
 ## Game updates and DLC
 
 Put decrypted game updates in `/userdata/updates_dlc/ps5-content/update` and decrypted DLC in
-`/userdata/updates_dlc/ps5-content/dlc`, one folder each, as dumped (with its `sce_sys/param.json`). Each folder has an
-`info.txt` that says the same. Then choose
+`/userdata/updates_dlc/ps5-content/dlc`, one folder each, as dumped (with its `sce_sys/param.json`). `/userdata/updates_dlc/ps5-content/info.txt`
+says the same. Then choose
 **Add updates and DLC to AnyPS5 games** or **Add updates and DLC to emulator games** in the converter. It lists what
 it found for your games, by their ID, and you tick what to add.
 

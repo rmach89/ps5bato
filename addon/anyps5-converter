@@ -392,6 +392,80 @@ def add_content(anyps5_games):
         show("Finished", body, "dialog-warning" if problems else "dialog-information")
 
 
+PKG_LIMITS = ("Only fake packages (fPKG) can be unpacked. Retail packages from the PlayStation Store or a disc are "
+              "encrypted with the console's keys and cannot be.\nUnpacking needs free space for everything in the "
+              "package.")
+
+
+def instructions(title, body):
+    """Like show, with room for a few lines of instructions."""
+    yad("--width=760", "--button=OK:0", f"--text=<b>{html.escape(title)}</b>\n\n{html.escape(body)}")
+
+
+def unpack_games():
+    """Fake PS5 game packages in /userdata/roms/ps5, unpacked there into game folders."""
+    howto = (f"Put fake PS5 game packages (.pkg) in {anyps5.ROMS}\n"
+             "Each one is unpacked there into a game folder that KytyPS5, KytyPlus and SharpEmu can open, "
+             "and that you can convert for AnyPS5.\n" + PKG_LIMITS)
+    packages = anyps5.game_packages()
+    if not packages:
+        instructions("Unpack PKG games", howto + "\n\nNo .pkg files are there yet.")
+        return
+    found = {str(path): path for path in packages}
+    chosen = pick_games(howto + "\n\nChoose the packages to unpack:",
+                        [(path.name, path) for path in packages], True)
+    picked = [found[item] for item in chosen if item in found]
+    if not picked:
+        return
+    result = working("Unpacking PKG games", lambda window: anyps5.unpack_games(picked, window))
+    if result is None:
+        return
+    done, problems = result
+    body = "\n".join(f"{title}: unpacked into {target.name}" for _path, target, title in done) or "Nothing was unpacked."
+    if problems:
+        body += "\n\nNot unpacked:\n" + "\n".join(problems)
+    show("Finished", body, "dialog-warning" if problems else "dialog-information")
+    if done:
+        unpacked = [path for path, _target, _title in done]
+        if ask("Delete the packages?", "The games are unpacked, so their .pkg files are no longer needed. Delete "
+               f"{len(unpacked)} package{'s' if len(unpacked) != 1 else ''} to free the space? If you keep them, "
+               "they are hidden in the game list so the games do not show twice.", "Delete"):
+            for path in unpacked:
+                with contextlib.suppress(OSError):
+                    path.unlink()
+        else:
+            with contextlib.suppress(OSError):
+                anyps5.hide_in_gamelist(unpacked)
+        anyps5.refresh_game_list()
+
+
+def unpack_content():
+    """Fake update and DLC packages in the update and DLC folders, unpacked beside them."""
+    howto = (f"Put fake PS5 update packages (.pkg) in {anyps5.content.UPDATES}\n"
+             f"and fake DLC packages in {anyps5.content.DLC}\n"
+             "Each one is unpacked into a folder beside it. Then choose Add updates and DLC to add them to your "
+             "games.\n" + PKG_LIMITS)
+    packages = anyps5.content_packages()
+    if not packages:
+        instructions("Unpack PKG updates and DLC", howto + "\n\nNo .pkg files are there yet.")
+        return
+    found = {str(path): path for path in packages}
+    chosen = pick_games(howto + "\n\nChoose the packages to unpack:",
+                        [(str(path.relative_to(anyps5.content.CONTENT)), path) for path in packages], True)
+    picked = [found[item] for item in chosen if item in found]
+    if not picked:
+        return
+    result = working("Unpacking PKG updates and DLC", lambda window: anyps5.unpack_content(picked, window))
+    if result is not None:
+        done, problems = result
+        body = "\n".join(done) or "Nothing was unpacked."
+        if problems:
+            body += "\n\nNot unpacked:\n" + "\n".join(problems)
+        if done:
+            body += "\n\nNext, choose Add updates and DLC to AnyPS5 games or to emulator games."
+        show("Finished", body, "dialog-warning" if problems else "dialog-information")
+
+
 INSTALLER = "https://github.com/rmach89/ps5bato/raw/refs/heads/main/install.sh"
 
 
@@ -808,6 +882,8 @@ ACTIONS = {
     "Convert games again": reconvert,
     "Add updates and DLC to AnyPS5 games": lambda: add_content(True),
     "Add updates and DLC to emulator games": lambda: add_content(False),
+    "Unpack PKG games": unpack_games,
+    "Unpack PKG updates and DLC": unpack_content,
     "Get artwork and details for my games": scrape,
     "Show the last game log": show_log,
     "Check this computer": check,

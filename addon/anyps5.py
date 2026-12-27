@@ -671,6 +671,194 @@ def kyty_addons(title_id, extra):
     return arguments
 
 
+# ------------------------------------------------- fake PKG packages, unpacked with ps5-pkg-extract
+PKG_TOOL_DIR = HOME / "tools/ps5-pkg-extract"
+PKG_TOOL = PKG_TOOL_DIR / "ps5-pkg-extract"
+PKG_RELEASE = re.compile(r"pkg-extract-[0-9A-Za-z._-]+")
+PS5_PKG, PS4_PKG = b"\x7fFIH", b"\x7fCNT"
+
+
+def pkg_tool(report):
+    """The extractor, downloaded from this add-on's releases the first time, and again when there is a newer one."""
+    current = (PKG_TOOL_DIR / ".version").read_text().strip() if (PKG_TOOL_DIR / ".version").is_file() else ""
+    try:
+        releases = ask_github(f"https://api.github.com/repos/{NIGHTLY_REPO}/releases?per_page=50", NIGHTLY_REPO)
+        found = [r for r in releases if PKG_RELEASE.fullmatch(r.get("tag_name") or "") and not r.get("draft")]
+    except AddonError:
+        if PKG_TOOL.is_file():
+            return PKG_TOOL
+        raise
+    if not found:
+        if PKG_TOOL.is_file():
+            return PKG_TOOL
+        raise AddonError("The PKG extractor has not been published yet. Try again in a few minutes.")
+    newest = max(found, key=lambda r: r["tag_name"])
+    if newest["tag_name"] == current and PKG_TOOL.is_file():
+        return PKG_TOOL
+    asset = next((a for a in newest.get("assets", []) if a.get("name", "").endswith("-linux-x64.tar.gz")), None)
+    digest = (asset or {}).get("digest", "").removeprefix("sha256:")
+    if not asset or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise AddonError("The PKG extractor's download has no checksum, so it was not used.")
+    with tempfile.TemporaryDirectory(dir=HOME) as work:
+        archive = Path(work) / asset["name"]
+        download(asset["browser_download_url"], archive, report)
+        if sha256(archive) != digest:
+            raise AddonError("The PKG extractor's download did not match its checksum, so it was not used.")
+        with tarfile.open(archive) as tar:
+            tar.extractall(work, filter="data")
+        program = Path(work) / "ps5-pkg-extract/ps5-pkg-extract"
+        if not program.is_file():
+            raise AddonError("The PKG extractor's download did not hold the extractor.")
+        os.chmod(program, 0o755)
+        if PKG_TOOL_DIR.exists():
+            shutil.rmtree(PKG_TOOL_DIR)
+        PKG_TOOL_DIR.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(program.parent), PKG_TOOL_DIR)
+    (PKG_TOOL_DIR / ".version").write_text(newest["tag_name"] + "\n")
+    return PKG_TOOL
+
+
+def package_kind(path):
+    try:
+        with open(path, "rb") as file:
+            magic = file.read(4)
+    except OSError:
+        return None
+    return "ps5" if magic == PS5_PKG else "ps4" if magic == PS4_PKG else None
+
+
+def game_packages():
+    """The .pkg files in /userdata/roms/ps5."""
+    return sorted(p for p in ROMS.glob("*.pkg") if p.is_file()) if ROMS.is_dir() else []
+
+
+def content_packages():
+    """The .pkg files in the update and DLC folders, with where each one is unpacked."""
+    found = []
+    for top in (content.UPDATES, content.DLC):
+        for path in sorted(top.rglob("*.pkg")) if top.is_dir() else []:
+            if path.is_file() and len(path.relative_to(top).parts) <= 3:
+                found.append(path)
+    return found
+
+
+def package_info(tool, path):
+    if package_kind(path) == "ps4":
+        raise AddonError("This is a PS4 package, not a PS5 one.")
+    if package_kind(path) != "ps5":
+        raise AddonError("This is not a PS5 package.")
+    answer = subprocess.run([str(tool), "info", str(path)], capture_output=True, text=True, errors="replace",
+                            env={**os.environ, "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT": "1"}, check=False)
+    if answer.returncode == 3:
+        raise AddonError("It cannot be unpacked: it is a retail package, encrypted with the console's keys, "
+                         "or it is damaged. Only fake packages (fPKG) can be unpacked.")
+    if answer.returncode != 0:
+        raise AddonError((answer.stderr.strip().splitlines() or ["The extractor failed."])[-1])
+    try:
+        return json.loads(answer.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError) as error:
+        raise AddonError("The extractor gave an answer that could not be read.") from error
+
+
+def unpack(tool, path, target, size, report):
+    """Unpacks the package into target, which must not exist yet. A failed unpack leaves nothing behind."""
+    free = shutil.disk_usage(target.parent).free
+    if size and free < size + 512 * 1024 * 1024:
+        raise AddonError(f"Not enough free space: it needs {size / 1e9:.1f} GB and only {free / 1e9:.1f} GB is free.")
+    work = target.with_name(f".{target.name}.unpacking")
+    shutil.rmtree(work, ignore_errors=True)
+    LOGS.mkdir(parents=True, exist_ok=True)
+    process = subprocess.Popen([str(tool), "extract", str(path), str(work)], stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, text=True, errors="replace",
+                               env={**os.environ, "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT": "1"})
+    try:
+        for line in process.stdout:
+            report.check()
+            if line.startswith("@@progress "):
+                with contextlib.suppress(ValueError):
+                    report.percent(int(line.split()[1]))
+        process.wait()
+    except BaseException:
+        process.kill()
+        process.wait()
+        shutil.rmtree(work, ignore_errors=True)
+        raise
+    if process.returncode != 0:
+        shutil.rmtree(work, ignore_errors=True)
+        text = process.stderr.read().strip().splitlines()
+        with open(LOGS / "pkg-extract.log", "a", encoding="utf-8") as log:
+            log.write(f"{path}: exit {process.returncode}\n" + "\n".join(text) + "\n")
+        raise AddonError(text[-1] if text else "The extractor failed.")
+    os.replace(work, target)
+
+
+def unpack_games(packages, report=None):
+    """Unpacks game packages from /userdata/roms/ps5 into game folders beside them.
+    Returns ([(package, game folder, title)], problems)."""
+    report = report or Report()
+    tool = pkg_tool(report)
+    done, problems = [], []
+    for path in packages:
+        try:
+            report.message(f"Looking at {path.name}")
+            info = package_info(tool, path)
+            if not info.get("game"):
+                raise AddonError("This is an update or DLC, not a game: put it in "
+                                 f"{content.UPDATES if str(info.get('category', '')).startswith('gp') else content.DLC}.")
+            title = info.get("title") or path.stem
+            target = ROMS / safe_name(title, re.sub(r"[^A-Za-z0-9_-]", "", info.get("titleId") or ""))
+            if target.exists():
+                raise AddonError(f"{target.name} is already there.")
+            report.message(f"Unpacking {title}")
+            unpack(tool, path, target, info.get("size") or 0, report)
+            with contextlib.suppress(OSError, ET.ParseError):
+                add_to_gamelist(target, title)
+            done.append((path, target, title))
+        except AddonError as error:
+            problems.append(f"{path.name}: {error}")
+    return done, problems
+
+
+def unpack_content(packages, report=None):
+    """Unpacks update and DLC packages into folders beside them. Returns (lines, problems)."""
+    report = report or Report()
+    tool = pkg_tool(report)
+    done, problems = [], []
+    for path in packages:
+        target = path.with_suffix("")
+        try:
+            if (target / "sce_sys/param.json").is_file():
+                raise AddonError("already unpacked")
+            report.message(f"Looking at {path.name}")
+            info = package_info(tool, path)
+            if info.get("game"):
+                raise AddonError(f"This is a game, not an update or DLC: put it in {ROMS}.")
+            report.message(f"Unpacking {info.get('title') or path.stem}")
+            unpack(tool, path, target, info.get("size") or 0, report)
+            done.append(f"{path.name}: unpacked")
+        except AddonError as error:
+            problems.append(f"{path.name}: {error}")
+    return done, problems
+
+
+def hide_in_gamelist(paths):
+    """Hides entries of the game list, such as packages that were unpacked and kept."""
+    with gamelist_lock():
+        path = ROMS / "gamelist.xml"
+        root = ET.parse(path).getroot() if path.is_file() and path.stat().st_size else ET.Element("gameList")
+        for item in paths:
+            key = f"./{item.name}"
+            entry = next((g for g in root.findall("game") if g.findtext("path") == key), None)
+            if entry is None:
+                entry = ET.SubElement(root, "game")
+                ET.SubElement(entry, "path").text = key
+            hidden = entry.find("hidden")
+            if hidden is None:
+                hidden = ET.SubElement(entry, "hidden")
+            hidden.text = "true"
+        write_gamelist(root)
+
+
 def converted_games():
     if not ROMS.is_dir():
         return []

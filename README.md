@@ -142,7 +142,7 @@ it found for your games, by their ID, and you tick what to add.
   KytyPlus get it when a game starts. For AnyPS5 games, the DLC is listed in the game's `anyps5-entitlements.ini`.
   AnyPS5 only checks that a DLC is owned, so DLC that adds new content may not work there.
 
-Packages (`.pkg`) cannot be used: like the games, updates and DLC have to be decrypted dumps.
+Fake packages (`.pkg`) can be unpacked first with **Unpack PKG updates and DLC** (see *Fake PKG packages*).
 
 ## Fake PKG packages
 

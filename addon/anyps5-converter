@@ -367,6 +367,31 @@ def reconvert():
         show("Finished", body, "dialog-warning" if failed else "dialog-information")
 
 
+def add_content(anyps5_games):
+    """Updates and DLC from /userdata/updates_dlc/ps5-content, for AnyPS5's games or for the emulators' games."""
+    who = "AnyPS5 games" if anyps5_games else "KytyPS5, KytyPlus and SharpEmu games"
+    plan = anyps5.content_plan(anyps5_games)
+    if not plan:
+        show("Nothing to add",
+             f"No new updates or DLC were found for your {who}.\n\n"
+             f"Put decrypted updates in {anyps5.content.UPDATES}\n"
+             f"and decrypted DLC in {anyps5.content.DLC},\none folder each, then come back here.")
+        return
+    found = {str(number): step for number, (_text, step) in enumerate(plan)}
+    chosen = pick_games(f"Choose what to add to your {who}. Files are hard-linked, so they take no extra space.",
+                        [(text, number) for number, (text, _step) in enumerate(plan)], True)
+    steps = [found[number] for number in chosen if number in found]
+    if not steps:
+        return
+    result = working("Adding updates and DLC", lambda window: anyps5.add_content(steps, anyps5_games, window))
+    if result is not None:
+        done, problems = result
+        body = "\n".join(done) or "Nothing was added."
+        if problems:
+            body += "\n\nNot added:\n" + "\n".join(problems)
+        show("Finished", body, "dialog-warning" if problems else "dialog-information")
+
+
 INSTALLER = "https://github.com/rmach89/ps5bato/raw/refs/heads/main/install.sh"
 
 
@@ -758,7 +783,7 @@ SETTINGS = {
 
 # only where AnyPS5 works (Batocera 43 and newer)
 ANYPS5_ONLY = {"Switch AnyPS5 between stable and nightly", "Go back to the previous AnyPS5",
-               "Convert a game folder", "Convert games again"}
+               "Convert a game folder", "Convert games again", "Add updates and DLC to AnyPS5 games"}
 
 
 def offered(choices):
@@ -781,6 +806,8 @@ def settings():
 ACTIONS = {
     "Convert a game folder": choose_and_convert,
     "Convert games again": reconvert,
+    "Add updates and DLC to AnyPS5 games": lambda: add_content(True),
+    "Add updates and DLC to emulator games": lambda: add_content(False),
     "Get artwork and details for my games": scrape,
     "Show the last game log": show_log,
     "Check this computer": check,

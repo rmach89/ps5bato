@@ -42,6 +42,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import emulators  # noqa: E402
+import content  # noqa: E402
 import kyty_settings  # noqa: E402
 import mix  # noqa: E402
 import power  # noqa: E402
@@ -402,7 +403,7 @@ def list_resources(game):
         names.sort()
         for filename in filenames:
             path = Path(directory, filename)
-            if filename.endswith(GUEST_SUFFIX):
+            if filename.endswith(GUEST_SUFFIX) or content.ORIGINALS in path.relative_to(game).parts:
                 continue
             if path.is_symlink() and not path.resolve().is_relative_to(root):
                 continue
@@ -582,6 +583,92 @@ def games_without_artwork():
             found.append(games[key])
     listed = {entry.findtext("path") for entry in root.findall("game")}
     return found + [path for key, path in games.items() if key not in listed]
+
+
+# ------------------------------------------------- updates and DLC from /userdata/updates_dlc/ps5-content
+ADDCONT = HOME / "addcont"
+
+
+def emulator_games():
+    """[(entry in the game list, folder with its eboot.bin)] for the games KytyPS5, KytyPlus and SharpEmu open."""
+    found = []
+    for rom in all_games():
+        if rom.is_dir() and not (rom / "app.elf").is_file() and game_files(rom):
+            found.append((rom, game_files(rom)))
+    for _top, games in plain_games():
+        found += [(game, game_files(game)) for game in games if game_files(game)]
+    return found
+
+
+def content_plan(anyps5_games):
+    """What can be added: [(text, action)] for AnyPS5's games or for the emulators' games."""
+    plan = []
+    updates, addons = content.updates(), content.addons()
+    if anyps5_games:
+        games = [(game, game / "app0") for game in converted_games()]
+    else:
+        games = emulator_games()
+    for rom, folder in games:
+        title_id = read_metadata(folder, "")[1]
+        newest = max((u for u in updates if u.title_id == title_id), key=lambda u: content.version_key(u.version),
+                     default=None)
+        if newest and content.needs(newest, folder):
+            plan.append((f"{rom.stem}: update {content.game_version(folder) or '?'} to {newest.version}",
+                         ("update", newest, rom, folder)))
+        for addon in (a for a in addons if a.title_id == title_id):
+            if anyps5_games:
+                listed = content.ENTITLEMENTS
+                have = (rom / listed).is_file() and addon.label in (rom / listed).read_text(errors="replace")
+            else:
+                have = (ADDCONT / addon.label / "sce_sys/param.json").is_file()
+            if not have:
+                plan.append((f"{rom.stem}: DLC {addon.title}", ("dlc", addon, rom, folder)))
+    return plan
+
+
+def add_content(chosen, anyps5_games, report=None):
+    """Adds the chosen updates and DLC. Returns (lines for the report, problems)."""
+    report = report or Report()
+    done, problems, counter = [], [], content.Counter()
+    to_convert = set()
+    for kind, item, rom, folder in chosen:
+        try:
+            report.message(f"Adding update {item.version} to {rom.stem}" if kind == "update"
+                           else f"Adding {item.title} to {rom.stem}")
+            if kind == "update":
+                result = content.apply_update(item, folder, report)
+                counter.linked += result.linked
+                counter.copied += result.copied
+                done.append(f"{rom.stem}: updated to {item.version}")
+                if anyps5_games:
+                    to_convert.add(rom)
+            elif anyps5_games:
+                content.write_entitlements(rom, [item.label])
+                done.append(f"{rom.stem}: DLC {item.title}")
+            else:
+                content.link_addon(item, ADDCONT, counter)
+                done.append(f"{rom.stem}: DLC {item.title}")
+        except (OSError, ValueError) as error:
+            problems.append(f"{rom.stem}: {item.title}: {error}")
+    for rom in sorted(to_convert):
+        try:
+            report.message(f"Converting {rom.stem} again")
+            convert(rom, report)
+        except AddonError as error:
+            problems.append(f"{rom.stem}: updated, but not converted again: {error}")
+    if counter.copied:
+        done.append(f"{counter.copied} files were copied, because they are on another drive than the game")
+    return done, problems
+
+
+def kyty_addons(title_id, extra):
+    """--addcont for the game's DLC added from the converter, unless Kyty's own window already names it."""
+    named = {value.split("=")[0] for option, value in zip(extra, extra[1:]) if option == "--addcont"}
+    arguments = []
+    for label in content.labels_in(ADDCONT, title_id) if title_id else []:
+        if label not in named:
+            arguments += ["--addcont", f"{label}={ADDCONT / label}"]
+    return arguments
 
 
 def converted_games():
@@ -1237,6 +1324,8 @@ def open_emulator(key, name=None):
     with in_use():
         link_emulator_saves(key)
         environment = {**os.environ, "HOME": str(USERDATA / "system"), **emulators.environment(key)}
+        if key == "sharpemu" and ADDCONT.is_dir():
+            environment.setdefault("SHARPEMU_ADDCONT_DIR", str(ADDCONT))
         use_x11(environment)
         LOGS.mkdir(parents=True, exist_ok=True)
         folder = EMULATORS_DIR / key
@@ -1386,6 +1475,7 @@ def launch_game(arguments, batocera=False):
         if emulator in ("kytyps5", "kytyplus"):
             title_id = read_metadata(files, "")[1] if files.is_dir() else ""
             own, extra = kyty_settings.saved(folder, USERDATA / "system", files, title_id)
+            extra = extra + kyty_addons(title_id, extra)
             # what is set in EmulationStation wins over Kyty's own window, and Batocera's language comes last
             settings = {**own, **settings}
             if not settings.get("language") and emulators.system_language(BATOCERA_CONF):
@@ -1394,6 +1484,8 @@ def launch_game(arguments, batocera=False):
         if emulator in ("kytyps5", "kytyplus"):
             command = emulators.only_known(command)
         environment.update(emulators.environment(emulator))
+        if emulator == "sharpemu" and ADDCONT.is_dir():
+            environment.setdefault("SHARPEMU_ADDCONT_DIR", str(ADDCONT))
         use_x11(environment)
     environment.update({key: value for key, value in read_conf().items()
                         if key.startswith(("ANYPS5_", "APS5_", "SDL_"))})
@@ -1522,6 +1614,7 @@ def make_links(links):
 
 
 def link():
+    content.make_folders()
     for path, name in OLD_LINKS.items():
         old = ROOT / path
         if old.is_symlink() and os.readlink(old) == str(HOME / name):

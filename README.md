@@ -49,6 +49,8 @@ Press F1, then Applications > batocera.linux > AnyPS5 converter. Its menu:
 |---|---|
 | Convert a game folder | Converts a game for AnyPS5 |
 | Convert games again | For games converted with an older AnyPS5 |
+| Add updates and DLC to AnyPS5 games | See *Game updates and DLC* |
+| Add updates and DLC to emulator games | The same, for KytyPS5, KytyPlus and SharpEmu |
 | Get artwork and details for my games | Pictures, descriptions and dates (see below) |
 | Show the last game log | The newest game log, and **Send to the developer** |
 | Check this computer | What the PC has and lacks for PS5 games |
@@ -123,6 +125,21 @@ with their date under the logo. KytyPS5, KytyPlus and SharpEmu always use their 
 
 A release that needs a newer Batocera is skipped. **Settings > Go back to the previous AnyPS5** undoes
 an AnyPS5 update. Turn updates off with `AUTO_UPDATE=no` in `/userdata/system/add-ons/ps5/anyps5.conf`.
+
+## Game updates and DLC
+
+Put decrypted game updates in `/userdata/updates_dlc/ps5-content/update` and decrypted DLC in
+`/userdata/updates_dlc/ps5-content/dlc`, one folder each, as dumped (with its `sce_sys/param.json`). Then choose
+**Add updates and DLC to AnyPS5 games** or **Add updates and DLC to emulator games** in the converter. It lists what
+it found for your games, by their ID, and you tick what to add.
+
+- **Updates** are hard-linked over the game's files, so they take no extra space on the same drive. The files they
+  replace are kept in the game's `.ps5bato-original` folder. AnyPS5 games are converted again afterwards.
+- **DLC** for the emulators is hard-linked into the add-on's `addcont` folder: SharpEmu reads it, and KytyPS5 and
+  KytyPlus get it when a game starts. For AnyPS5 games, the DLC is listed in the game's `anyps5-entitlements.ini`.
+  AnyPS5 only checks that a DLC is owned, so DLC that adds new content may not work there.
+
+Packages (`.pkg`) cannot be used: like the games, updates and DLC have to be decrypted dumps.
 
 ## Themes
 

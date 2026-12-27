@@ -215,9 +215,9 @@ install() {
         return
     fi
     echo "PS5 on Batocera is installed. Put your PS5 games in /userdata/roms/ps5."
-    echo "F1 > Applications > batocera.linux has the AnyPS5 converter and Kyty."
+    echo "F1 > Applications > batocera.linux has the AnyPS5 converter and KytyPS5's own window."
     echo "KytyPlus and SharpEmu are optional: add them under Optional emulators in the converter."
-    if [ -d "$SBUA_KYTY" ]; then
+    if [ -d "$SBUA_KYTY" ] && [ -f "$ADDON/emulators/kytyps5/kyty_emulator" ]; then
         echo "Note: SBUA's own KytyPS5 is installed too. This add-on includes KytyPS5 and uses the same saves,"
         echo "so you can uninstall that one in SBUA."
     fi

@@ -56,6 +56,8 @@ PREVIOUS = HOME / "runtime.previous"
 SKIPPED = HOME / "skipped-version"
 ART_CACHE = HOME / "artwork"
 EMULATORS_DIR = HOME / "emulators"
+# SBUA's own KytyPS5 add-on; its copy is used when this add-on has none
+SBUA_KYTY = USERDATA / "system/add-ons/kytyps5"
 CONF = HOME / "anyps5.conf"
 ROMS = USERDATA / "roms/ps5"
 SAVES = USERDATA / "saves/ps5"
@@ -143,6 +145,9 @@ def links():
     for key in emulators.OPTIONAL:
         if not installed(key):
             chosen.pop(f"usr/share/applications/{key}.desktop", None)
+    if uses_sbua_kyty() and not installed("kytyplus"):
+        # SBUA's add-on has its own F1 entry for the same program
+        chosen.pop("usr/share/applications/kyty.desktop")
     chosen["usr/share/icons/batocera/anyps5.png"] = app_icon()
     chosen["usr/share/applications/anyps5-converter.desktop"] = ("anyps5-converter.desktop" if anyps5_supported()
                                                                  else "ps5-scraper.desktop")
@@ -1416,8 +1421,18 @@ def opens(key, rom):
     return rom.suffix.lower() in (*emulators.EMULATORS[key].archives, *emulators.PROGRAMS)
 
 
+def uses_sbua_kyty():
+    """Whether KytyPS5 is the copy of SBUA's add-on: it was there, so this add-on did not install its own."""
+    program = emulators.EMULATORS["kytyps5"].program
+    return not (EMULATORS_DIR / "kytyps5" / program).is_file() and (SBUA_KYTY / program).is_file()
+
+
+def emulator_folder(key):
+    return SBUA_KYTY if key == "kytyps5" and uses_sbua_kyty() else EMULATORS_DIR / key
+
+
 def installed(key):
-    return (EMULATORS_DIR / key / emulators.EMULATORS[key].program).is_file()
+    return (emulator_folder(key) / emulators.EMULATORS[key].program).is_file()
 
 
 def how_to_install(key):
@@ -1469,6 +1484,9 @@ def use_x11(environment):
 
 
 def link_emulator_saves(key):
+    if key == "kytyps5" and uses_sbua_kyty():
+        # its installer already keeps the saves in /userdata/saves/ps5/kyty
+        return
     shared, own = SAVES / "kyty", SAVES / "kytyps5"
     if key == "kytyps5" and shared.is_dir() and not own.exists() and not own.is_symlink():
         # SBUA's KytyPS5 add-on keeps its saves there: carry on with them
@@ -1540,7 +1558,7 @@ def open_emulator(key, name=None):
             environment.setdefault("SHARPEMU_ADDCONT_DIR", str(ADDCONT))
         use_x11(environment)
         LOGS.mkdir(parents=True, exist_ok=True)
-        folder = EMULATORS_DIR / key
+        folder = emulator_folder(key)
         with open(LOGS / f"{key}.log", "wb") as log:
             return subprocess.run([str(folder / emulator.window)], cwd=folder, env=environment, check=False,
                                   stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT).returncode
@@ -1681,7 +1699,7 @@ def launch_game(arguments, batocera=False):
         link_saves(folder)
         environment.update({emulators.ANYPS5_VARIABLES[name]: value for name, value in settings.items()})
     else:
-        folder = EMULATORS_DIR / emulator
+        folder = emulator_folder(emulator)
         link_emulator_saves(emulator)
         files, extra = game_files(rom) or rom, []
         if emulator in ("kytyps5", "kytyplus"):
@@ -1826,7 +1844,6 @@ def make_links(links):
 
 
 # ------------------------------------------- the PS5 system in EmulationStation
-SBUA_KYTY = USERDATA / "system/add-ons/kytyps5"
 
 
 def listed_emulators():
@@ -1871,6 +1888,37 @@ def write_es_files():
     return changed
 
 
+def install_newest(key, report):
+    try:
+        return setup_emulator(key, True, report)[0]
+    except AddonError as error:
+        if "glibc" not in str(error):
+            raise
+        # too new for this Batocera: the version the add-on names runs on older ones
+        return setup_emulator(key, False, report)[0]
+
+
+def ensure_kyty(attempts=1):
+    """Installs KytyPS5 when there is none, as after SBUA's add-on, whose copy was used, is uninstalled."""
+    if installed("kytyps5"):
+        return 0
+    with open(HOME / ".ensure-kyty", "w") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return 0
+        for attempt in range(attempts):
+            # at boot the network may not be there yet
+            time.sleep(30 if attempt else 0)
+            if installed("kytyps5"):
+                break
+            with contextlib.suppress(AddonError, OSError, tarfile.TarError):
+                install_newest("kytyps5", Quiet())
+                break
+    relink()
+    return 0
+
+
 def set_optional(wanted, report=None):
     """Installs the optional emulators in wanted and removes the others. Returns (lines, problems)."""
     report = report or Report()
@@ -1880,13 +1928,7 @@ def set_optional(wanted, report=None):
         try:
             if key in wanted and not installed(key):
                 report.message(f"Installing {name}")
-                try:
-                    version, _ = setup_emulator(key, True, report)
-                except AddonError as error:
-                    if "glibc" not in str(error):
-                        raise
-                    # too new for this Batocera: the version the add-on names runs on older ones
-                    version, _ = setup_emulator(key, False, report)
+                version = install_newest(key, report)
                 done.append(f"{name} {version} installed")
             elif key not in wanted and installed(key):
                 report.message(f"Removing {name}")
@@ -2032,6 +2074,7 @@ def maintain():
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return 0
+        ensure_kyty(attempts=10)
         try:
             changed = tidy_games()
         except (OSError, ValueError, ET.ParseError):
@@ -2167,7 +2210,9 @@ def check_system():
         results.append(("ok", f"Batocera {major}") if major >= ANYPS5_MIN_BATOCERA else
                        ("warn", f"Batocera {major}: AnyPS5 needs Batocera {ANYPS5_MIN_BATOCERA} or newer, so it is "
                                 "left out. KytyPS5, KytyPlus, SharpEmu and the artwork tools still work"))
-    if SBUA_KYTY.is_dir():
+    if uses_sbua_kyty():
+        results.append(("ok", "KytyPS5 is the one SBUA installed; SBUA updates it"))
+    elif SBUA_KYTY.is_dir():
         results.append(("warn", "SBUA's own KytyPS5 is installed too. This add-on includes KytyPS5 and uses the same "
                                 "saves, so you can uninstall that one in SBUA"))
     machine = os.uname().machine
@@ -2475,6 +2520,9 @@ def setup_emulators(update=False, report=None, local=None, wanted=()):
     for key, emulator in emulators.EMULATORS.items():
         if key in emulators.OPTIONAL and key not in wanted and not installed(key):
             continue
+        if key == "kytyps5" and uses_sbua_kyty():
+            lines.append("KytyPS5: using the one SBUA installed; SBUA updates it")
+            continue
         try:
             version, changed = setup_emulator(key, update, report, local)
             lines.append(f"{emulator.name} {version} " + ("installed" if changed else "is already installed"))
@@ -2504,7 +2552,7 @@ def auto_update():
 
     auto_update_anyps5(log)
     for key, emulator in emulators.EMULATORS.items():
-        if not installed(key):
+        if not installed(key) or key == "kytyps5" and uses_sbua_kyty():
             continue
         skipped = EMULATORS_DIR / f"{key}.skipped"
         try:
@@ -2679,6 +2727,8 @@ def main(arguments):
             return 0
         if command == "link":
             return link()
+        if command == "ensure-kyty":
+            return ensure_kyty()
         if command == "maintain":
             return maintain()
         if command == "tidy":

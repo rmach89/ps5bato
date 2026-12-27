@@ -264,10 +264,14 @@ Games run as root on Batocera, with no sandbox. Only run games you trust.
 
 ## BUA and SBUA
 
-**SBUA's own KytyPS5 add-on:** both can be installed. They use the same saves (`/userdata/saves/ps5/kyty`) and separate
-programs, but the same PlayStation 5 system in EmulationStation, and there this add-on's is used. If SBUA's installer or
-updater replaces it, the converter puts it back when it opens, and so does the next start of Batocera. As this add-on
-includes KytyPS5, SBUA's can be uninstalled. If you uninstall this one instead, SBUA's gets its system back.
+**SBUA's own KytyPS5 add-on:** if it is installed first, this add-on uses its KytyPS5 instead of installing a second one.
+SBUA then updates it, and **Update everything** leaves it alone. If you uninstall it, this add-on installs its own copy
+the next time the converter opens or Batocera starts (this needs the internet). If this add-on already has its own
+copy, it keeps using that one, and SBUA's can be uninstalled.
+
+Saves are shared (`/userdata/saves/ps5/kyty`). In EmulationStation this add-on's PlayStation 5 system is used: if SBUA's
+installer or updater replaces it, it is put back when the converter opens or Batocera starts. If you uninstall this
+add-on, SBUA's gets its system back.
 
 `menu-entry/` holds ready entries for the add-on menus of
 [BUA](https://github.com/batocera-unofficial-addons/batocera-unofficial-addons) and

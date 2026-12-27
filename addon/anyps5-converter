@@ -1152,6 +1152,10 @@ def main():
                  f"{anyps5.batocera_major()}. Play the game folder in KytyPS5, KytyPlus or SharpEmu instead.")
         return
     check_for_updates()
+    if not anyps5.installed("kytyps5"):
+        # SBUA's copy was used and has been uninstalled: install our own, in the background
+        subprocess.Popen([sys.executable, str(anyps5.HOME / "anyps5.py"), "ensure-kyty"], start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         # SBUA's KytyPS5 add-on writes to the same EmulationStation files when it is updated
         if anyps5.write_es_files():

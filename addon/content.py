@@ -26,10 +26,59 @@ BEGIN, END = "# --- added by PS5 on Batocera ---", "# --- end of PS5 on Batocera
 CONTENT_ID = re.compile(r"^[A-Z]{2}\d{4}-([A-Z]{4}\d{5})_\d{2}-([A-Z0-9]{16})$")
 
 
+INFO = {
+    "update": """PS5 game updates
+================
+
+Put decrypted PS5 game updates here, one folder each, as they were dumped.
+Each folder needs its sce_sys/param.json, for example:
+
+    update/Astro Bot 1.05/eboot.bin
+    update/Astro Bot 1.05/sce_sys/param.json
+    update/Astro Bot 1.05/...
+
+Then open the AnyPS5 converter (F1 > Applications > batocera.linux) and choose
+"Add updates and DLC to AnyPS5 games" or "Add updates and DLC to emulator games".
+It lists the updates that are newer than your games, matched by the game's ID.
+
+The update's files are hard-linked over the game's files, so they take no extra
+space on the same drive. The files they replace are kept in the game's
+.ps5bato-original folder. AnyPS5 games are converted again afterwards.
+
+Packages (.pkg) cannot be used: updates have to be decrypted, like the games.
+Keep the folders here after adding them: the games use the same files.
+""",
+    "dlc": """PS5 DLC
+=======
+
+Put decrypted PS5 DLC here, one folder each, as it was dumped.
+Each folder needs its sce_sys/param.json, for example:
+
+    dlc/Astro Bot costume pack/sce_sys/param.json
+    dlc/Astro Bot costume pack/...
+
+Then open the AnyPS5 converter (F1 > Applications > batocera.linux) and choose
+"Add updates and DLC to AnyPS5 games" or "Add updates and DLC to emulator games".
+It lists the DLC for your games, matched by the game's ID.
+
+- KytyPS5, KytyPlus and SharpEmu: the DLC is hard-linked where they read it,
+  so it takes no extra space on the same drive.
+- AnyPS5: the DLC is listed in the game's anyps5-entitlements.ini. AnyPS5 only
+  checks that a DLC is owned, so DLC that adds new content may not work there.
+
+Packages (.pkg) cannot be used: DLC has to be decrypted, like the games.
+Keep the folders here after adding them: the games use the same files.
+""",
+}
+
+
 def make_folders():
     for folder in (UPDATES, DLC):
         try:
             folder.mkdir(parents=True, exist_ok=True)
+            info = folder / "info.txt"
+            if not info.is_file() or info.read_text(encoding="utf-8", errors="replace") != INFO[folder.name]:
+                info.write_text(INFO[folder.name], encoding="utf-8")
         except OSError:
             pass
 

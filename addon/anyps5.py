@@ -1435,9 +1435,19 @@ def installed(key):
     return (emulator_folder(key) / emulators.EMULATORS[key].program).is_file()
 
 
+def managed_by():
+    """"SBUA" or "BUA" when the add-on was installed from that menu, which then updates it, else ""."""
+    try:
+        return (HOME / ".managed-by").read_text().strip()
+    except OSError:
+        return ""
+
+
 def how_to_install(key):
     if key in emulators.OPTIONAL:
         return f"Add it under Optional emulators in the {app_name()}, or choose another emulator."
+    if managed_by():
+        return f"Install PS5 on Batocera again in {managed_by()} while online."
     return f"Choose Update everything in the {app_name()} while online."
 
 
@@ -2086,7 +2096,7 @@ def maintain():
                 if refresh_game_list():
                     break
                 time.sleep(2)
-        if read_conf().get("AUTO_UPDATE", "yes").lower() not in ("0", "no", "off", "false"):
+        if not managed_by() and read_conf().get("AUTO_UPDATE", "yes").lower() not in ("0", "no", "off", "false"):
             auto_update()
     return 0
 
@@ -2375,6 +2385,9 @@ def latest_versions():
 
 def available_updates():
     """Names of what has a newer version than the one installed."""
+    if managed_by():
+        # SBUA or BUA tells about updates and installs them
+        return []
     latest, names = latest_versions(), []
     try:
         installed_commit = (HOME / ".commit").read_text().strip()

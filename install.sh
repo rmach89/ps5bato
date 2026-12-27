@@ -6,6 +6,8 @@
 #   curl -L https://github.com/rmach89/ps5bato/raw/refs/heads/main/install.sh | bash -s -- --with kytyplus,sharpemu
 #   curl -L https://github.com/rmach89/ps5bato/raw/refs/heads/main/install.sh | bash -s -- --uninstall
 #
+# SBUA's and BUA's menus run it with --from-sbua or --from-bua: they update the add-on then, and the converter does not.
+#
 # AnyPS5 and KytyPS5 are always installed. KytyPlus and SharpEmu are optional: --with adds them, and so does
 # "Optional emulators" in the converter.
 #
@@ -132,7 +134,7 @@ link_es_file() {
 }
 
 install() {
-    local here="" from_app="${1:-}" with="${2:-}" es_before es_after commit=""
+    local here="" from_app="${1:-}" with="${2:-}" store="${3:-}" es_before es_after commit=""
 
     if [ "$(uname -m)" != x86_64 ]; then
         fail "This add-on only has x86_64 builds. This machine is $(uname -m)."
@@ -171,6 +173,13 @@ install() {
         echo "$commit" >"$ADDON/.commit"
     fi
 
+    # whose menu it was installed from, if any: that one updates it
+    if [ -n "$store" ]; then
+        echo "$store" >"$ADDON/.managed-by"
+    elif [ -z "$from_app" ]; then
+        rm -f "$ADDON/.managed-by"
+    fi
+
     echo "Checking this computer:"
     python3 "$ADDON/anyps5.py" check || echo "Continuing, but games will not run until the problems above are solved."
     echo
@@ -178,6 +187,11 @@ install() {
     if [ -n "$from_app" ]; then
         python3 "$ADDON/anyps5.py" setup --update --local "$here"
     else
+        if [ -n "$store" ]; then
+            # an update from that menu runs this again, so it gets the newest versions; what follows adds
+            # anything that is too new for this Batocera in the version the add-on names
+            python3 "$ADDON/anyps5.py" setup --update --local "$here"
+        fi
         python3 "$ADDON/anyps5.py" setup --local "$here" --with "$with"
     fi
 
@@ -293,13 +307,25 @@ uninstall() {
 }
 
 main() {
-    case "${1:-}" in
-        --uninstall) uninstall ;;
-        "") install ;;
-        --with) install "" "${2:?--with needs names, such as kytyplus,sharpemu}" ;;
-        --from-app) install from-app ;;
-        *) fail "Usage: install.sh [--with kytyplus,sharpemu | --uninstall | --from-app]" ;;
-    esac
+    local from_app="" with="" store=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --uninstall)
+                uninstall
+                return
+                ;;
+            --with)
+                with="${2:?--with needs names, such as kytyplus,sharpemu}"
+                shift
+                ;;
+            --from-app) from_app=from-app ;;
+            --from-sbua) store=SBUA ;;
+            --from-bua) store=BUA ;;
+            *) fail "Usage: install.sh [--with kytyplus,sharpemu] [--from-sbua | --from-bua | --from-app] | --uninstall" ;;
+        esac
+        shift
+    done
+    install "$from_app" "$with" "$store"
 }
 
 # Everything is in functions, so a download that breaks off halfway runs nothing

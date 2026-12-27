@@ -887,7 +887,10 @@ ANYPS5_ONLY = {"Switch AnyPS5 between stable and nightly", "Go back to the previ
 
 def offered(choices):
     """The choices this Batocera can use."""
-    return [choice for choice in choices if anyps5.anyps5_supported() or choice not in ANYPS5_ONLY]
+    return [choice for choice in choices
+            if (anyps5.anyps5_supported() or choice not in ANYPS5_ONLY)
+            # installed from SBUA or BUA: that menu updates it
+            and not (choice == "Update everything" and anyps5.managed_by())]
 
 
 def settings():

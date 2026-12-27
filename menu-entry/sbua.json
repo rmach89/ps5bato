@@ -4,7 +4,7 @@
   "categories": [
     "Emulators"
   ],
-  "install": "curl -L https://github.com/rmach89/ps5bato/raw/refs/heads/main/install.sh | bash",
+  "install": "curl -L https://github.com/rmach89/ps5bato/raw/refs/heads/main/install.sh | bash -s -- --from-sbua",
   "uninstall": "curl -Ls https://github.com/rmach89/ps5bato/raw/refs/heads/main/install.sh | bash -s -- --uninstall",
   "added": "2026-12-20"
 }

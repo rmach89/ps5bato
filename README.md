@@ -66,7 +66,7 @@ Press F1, then Applications > batocera.linux > AnyPS5 converter. Its menu:
 | Check this computer | What the PC has and lacks for PS5 games |
 | Add PS5 artwork to my themes | See *Themes* |
 | Optional emulators | Adds or removes KytyPlus and SharpEmu; saves are kept |
-| Update everything | The add-on, AnyPS5 and the installed emulators |
+| Update everything | The add-on, AnyPS5 and the installed emulators (not shown when SBUA or BUA installed it) |
 | Settings | Artwork sites and logins, combined picture style, window style, stable or nightly AnyPS5, and going back to the previous AnyPS5 |
 
 The version is under the logo, with **Update available** when there is something new. The windows work with a
@@ -263,6 +263,10 @@ logos are made by its community. Details and pictures from RAWG come from [rawg.
 Games run as root on Batocera, with no sandbox. Only run games you trust.
 
 ## BUA and SBUA
+
+**Installed from SBUA or BUA:** that menu then updates the add-on, AnyPS5 and the emulators. The converter's **Update
+everything**, its "Update available" note and the updates at boot are off. They are on when the add-on is installed
+with the command above. Running that command, or installing from the menu, switches between the two.
 
 **SBUA's own KytyPS5 add-on:** if it is installed first, this add-on uses its KytyPS5 instead of installing a second one.
 SBUA then updates it, and **Update everything** leaves it alone. If you uninstall it, this add-on installs its own copy

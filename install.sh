@@ -3,7 +3,11 @@
 # Installs, updates or removes the PS5 add-on: AnyPS5, KytyPS5, KytyPlus and SharpEmu, all experimental.
 #
 #   curl -L https://github.com/rmach89/ps5bato/raw/refs/heads/main/install.sh | bash
+#   curl -L https://github.com/rmach89/ps5bato/raw/refs/heads/main/install.sh | bash -s -- --with kytyplus,sharpemu
 #   curl -L https://github.com/rmach89/ps5bato/raw/refs/heads/main/install.sh | bash -s -- --uninstall
+#
+# AnyPS5 and KytyPS5 are always installed. KytyPlus and SharpEmu are optional: --with adds them, and so does
+# "Optional emulators" in the converter.
 #
 # The converter's "Update" runs it with --from-app: everything is updated to the newest version, and
 # EmulationStation is left running.
@@ -18,6 +22,8 @@ set -euo pipefail
 ADDON=/userdata/system/add-ons/ps5
 # where earlier versions lived
 OLD_ADDONS="/userdata/system/add-ons/anyps5 /userdata/system/anyps5"
+# SBUA's own KytyPS5 add-on
+SBUA_KYTY=/userdata/system/add-ons/kytyps5
 SERVICES=/userdata/system/services
 ES_CONFIG=/userdata/system/configs/emulationstation
 REPOSITORY=rmach89/ps5bato
@@ -76,6 +82,42 @@ copy_files() {
     chmod 755 "$ADDON/anyps5.py" "$ADDON/anyps5-converter"
 }
 
+install() {
+    local old
+    [ -e "$ADDON" ] && return
+    for old in $OLD_ADDONS; do
+        [ -f "$old/anyps5.py" ] || continue
+        echo "Moving the add-on from $old to $ADDON..."
+        batocera-services stop anyps5 || true
+        batocera-services stop ps5 || true
+        python3 "$old/anyps5.py" artwork --remove || true
+        mkdir -p "$(dirname "$ADDON")"
+        mv "$old" "$ADDON"
+        return
+    done
+}
+
+copy_files() {
+    local from="$1" file name
+    for file in "$from"/addon/*; do
+        name=$(basename "$file")
+        case "$name" in
+            service) continue ;;
+            launcher | mix | buttons)
+                # mix: the combined picture templates; ones the user added stay
+                mkdir -p "$ADDON/$name"
+                cp -r "$file/." "$ADDON/$name/"
+                continue
+                ;;
+            anyps5.conf) [ -e "$ADDON/anyps5.conf" ] && continue ;;
+        esac
+        # nothing else comes as a folder; a stray one such as __pycache__ is left out
+        [ -d "$file" ] && continue
+        cp "$file" "$ADDON/$name"
+    done
+    chmod 755 "$ADDON/anyps5.py" "$ADDON/anyps5-converter"
+}
+
 # The PS5 system and its options. Another add-on's file is kept beside ours.
 link_es_file() {
     local name="$1"
@@ -90,7 +132,7 @@ link_es_file() {
 }
 
 install() {
-    local here="" from_app="${1:-}" es_before es_after commit=""
+    local here="" from_app="${1:-}" with="${2:-}" es_before es_after commit=""
 
     if [ "$(uname -m)" != x86_64 ]; then
         fail "This add-on only has x86_64 builds. This machine is $(uname -m)."
@@ -120,7 +162,7 @@ install() {
     fi
 
     move_old_install
-    es_before=$( (cat "$ADDON"/es_*_ps5.cfg 2>/dev/null || true) | md5sum)
+    es_before=$( (cat "$ES_CONFIG"/es_*_ps5.cfg 2>/dev/null || true) | md5sum)
     mkdir -p "$ADDON" "$SERVICES" "$ES_CONFIG" /userdata/saves/ps5
     # The ROM folder may be a link to another drive, which can be unplugged
     [ -L /userdata/roms/ps5 ] || mkdir -p /userdata/roms/ps5
@@ -136,7 +178,7 @@ install() {
     if [ -n "$from_app" ]; then
         python3 "$ADDON/anyps5.py" setup --update --local "$here"
     else
-        python3 "$ADDON/anyps5.py" setup --local "$here"
+        python3 "$ADDON/anyps5.py" setup --local "$here" --with "$with"
     fi
 
     # KytyPS5 became the default emulator: once, switch over the default the add-on set itself
@@ -145,8 +187,6 @@ install() {
             /userdata/system/batocera.conf
     fi
     touch "$ADDON/.default-kytyps5"
-    link_es_file es_systems_ps5.cfg
-    link_es_file es_features_ps5.cfg
 
     # the service was called anyps5 before
     if [ -f "$SERVICES/anyps5" ]; then
@@ -167,7 +207,7 @@ install() {
 
     echo
     if [ -n "$from_app" ]; then
-        es_after=$( (cat "$ADDON"/es_*_ps5.cfg 2>/dev/null || true) | md5sum)
+        es_after=$( (cat "$ES_CONFIG"/es_*_ps5.cfg 2>/dev/null || true) | md5sum)
         echo "PS5 on Batocera is up to date."
         if [ "$es_before" != "$es_after" ]; then
             reload_es
@@ -175,7 +215,12 @@ install() {
         return
     fi
     echo "PS5 on Batocera is installed. Put your PS5 games in /userdata/roms/ps5."
-    echo "F1 > Applications > batocera.linux has the AnyPS5 converter, KytyPS5, KytyPlus and SharpEmu."
+    echo "F1 > Applications > batocera.linux has the AnyPS5 converter and Kyty."
+    echo "KytyPlus and SharpEmu are optional: add them under Optional emulators in the converter."
+    if [ -d "$SBUA_KYTY" ]; then
+        echo "Note: SBUA's own KytyPS5 is installed too. This add-on includes KytyPS5 and uses the same saves,"
+        echo "so you can uninstall that one in SBUA."
+    fi
     echo "If a game exits right away, check its log in /userdata/system/logs."
     reload_es
 }
@@ -187,7 +232,12 @@ remove_es_file() {
     if [ "$(readlink "${file}" 2>/dev/null)" = "${dir}/${name}" ] || cmp -s "${file}" "${dir}/${name}"; then
         rm -f "${ES_CONFIG:?}/${name:?}"
         if [ -e "${file}.before-anyps5" ]; then
-            mv "${file}.before-anyps5" "${file}"
+            if [ ! -d "$SBUA_KYTY" ] && grep -q 'emulator name="kyty"' "${file}.before-anyps5"; then
+                # SBUA's KytyPS5 was uninstalled in the meantime
+                rm -f "${file}.before-anyps5"
+            else
+                mv "${file}.before-anyps5" "${file}"
+            fi
         fi
     fi
 }
@@ -221,6 +271,10 @@ uninstall() {
     done
 
     if [ -f /userdata/system/batocera.conf ]; then
+        if [ -d "$SBUA_KYTY" ]; then
+            # SBUA's KytyPS5 stays: give it back its default
+            sed -i 's/^\(ps5\.emulator\|ps5\.core\)=kytyps5$/\1=kyty/' /userdata/system/batocera.conf
+        fi
         sed -i '/^ps5\.emulator=\(anyps5\|kytyps5\)$/d; /^ps5\.core=\(anyps5\|kytyps5\)$/d' /userdata/system/batocera.conf
     fi
 
@@ -242,8 +296,9 @@ main() {
     case "${1:-}" in
         --uninstall) uninstall ;;
         "") install ;;
+        --with) install "" "${2:?--with needs names, such as kytyplus,sharpemu}" ;;
         --from-app) install from-app ;;
-        *) fail "Usage: install.sh [--uninstall | --from-app]" ;;
+        *) fail "Usage: install.sh [--with kytyplus,sharpemu | --uninstall | --from-app]" ;;
     esac
 }
 

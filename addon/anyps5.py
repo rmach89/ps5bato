@@ -140,6 +140,9 @@ def app_icon():
 def links():
     """LINKS, without the right-click convert where AnyPS5 does not work, and with that Batocera's icon."""
     chosen = {path: name for path, name in LINKS.items() if anyps5_supported() or path != CONVERT_LINK}
+    for key in emulators.OPTIONAL:
+        if not installed(key):
+            chosen.pop(f"usr/share/applications/{key}.desktop", None)
     chosen["usr/share/icons/batocera/anyps5.png"] = app_icon()
     chosen["usr/share/applications/anyps5-converter.desktop"] = ("anyps5-converter.desktop" if anyps5_supported()
                                                                  else "ps5-scraper.desktop")
@@ -1417,6 +1420,12 @@ def installed(key):
     return (EMULATORS_DIR / key / emulators.EMULATORS[key].program).is_file()
 
 
+def how_to_install(key):
+    if key in emulators.OPTIONAL:
+        return f"Add it under Optional emulators in the {app_name()}, or choose another emulator."
+    return f"Choose Update everything in the {app_name()} while online."
+
+
 def wanted_emulator(options, rom):
     """The emulator for this game: the one chosen for it in EmulationStation, else AnyPS5 once it is converted,
     else the PS5 default (KytyPS5)."""
@@ -1433,7 +1442,7 @@ def choose_emulator(wanted, rom):
     if wanted in emulators.EMULATORS:
         name = emulators.EMULATORS[wanted].name
         if not installed(wanted):
-            raise AddonError(f"{name} is not installed. Install the add-on again while online.")
+            raise AddonError(f"{name} is not installed. " + how_to_install(wanted))
         if rom.is_file() and not opens(wanted, rom):
             raise AddonError(f"{name} cannot open {rom.suffix} files.")
         if rom.is_dir() and game_files(rom) is None:
@@ -1521,7 +1530,7 @@ def open_emulator(key, name=None):
         # named after the emulator's F1 entry, so the title bar shows its icon
         subprocess.run([name or key, "--title", emulator.name, f"--window-icon={icon}", f"--image={icon}", "--center",
                         "--borders=14", "--button=yad-ok:0", "--text",
-                        f"{emulator.name} is not installed. Install the add-on again while online."],
+                        f"{emulator.name} is not installed. {how_to_install(key)}"],
                        executable=shutil.which("yad") or "yad", check=False)
         return 1
     with in_use():
@@ -1816,17 +1825,119 @@ def make_links(links):
     return created
 
 
+# ------------------------------------------- the PS5 system in EmulationStation
+SBUA_KYTY = USERDATA / "system/add-ons/kytyps5"
+
+
+def listed_emulators():
+    """The emulators EmulationStation offers: those that are part of the add-on, and the optional ones installed."""
+    return [name for name in emulators.OPTIONS
+            if (installed(name) if name in emulators.OPTIONAL else name != "anyps5" or anyps5_supported())]
+
+
+def write_es_files():
+    """Puts our PS5 system and its options in EmulationStation, and returns whether anything changed.
+
+    They are copies, not links: SBUA's KytyPS5 installer, which also runs for each of its updates, writes to the same
+    two files, and through a link it would write over the add-on's own. Another add-on's file is kept beside ours."""
+    changed, names = False, listed_emulators()
+    for name, text in (("es_systems_ps5.cfg", emulators.systems_xml(names)),
+                       ("es_features_ps5.cfg", emulators.features_xml(names))):
+        own, target = HOME / name, ES_CONFIG / name
+        if not own.is_file() or own.read_text(encoding="utf-8", errors="replace") != text:
+            own.write_text(text, encoding="utf-8")
+        if not ES_CONFIG.is_dir():
+            continue
+        if target.is_symlink():
+            if not os.readlink(target).startswith(f"{HOME}/"):
+                os.replace(target, f"{target}.before-anyps5")
+        elif target.is_file():
+            present = target.read_text(encoding="utf-8", errors="replace")
+            if present == text:
+                continue
+            if "add-ons/ps5/" not in present and '<emulator name="kytyps5">' not in present:
+                os.replace(target, f"{target}.before-anyps5")
+        fresh = target.with_name(f"{name}.new")
+        fresh.write_text(text, encoding="utf-8")
+        os.replace(fresh, target)
+        changed = True
+    # SBUA's name for KytyPS5 as the PS5 default
+    if BATOCERA_CONF.is_file():
+        settings = BATOCERA_CONF.read_text(encoding="utf-8", errors="surrogateescape")
+        ours = re.sub(r"^(ps5\.(?:emulator|core))=kyty$", r"\1=kytyps5", settings, flags=re.MULTILINE)
+        if ours != settings:
+            BATOCERA_CONF.write_text(ours, encoding="utf-8", errors="surrogateescape")
+            changed = True
+    return changed
+
+
+def set_optional(wanted, report=None):
+    """Installs the optional emulators in wanted and removes the others. Returns (lines, problems)."""
+    report = report or Report()
+    done, problems = [], []
+    for key in emulators.OPTIONAL:
+        name = emulators.EMULATORS[key].name
+        try:
+            if key in wanted and not installed(key):
+                report.message(f"Installing {name}")
+                try:
+                    version, _ = setup_emulator(key, True, report)
+                except AddonError as error:
+                    if "glibc" not in str(error):
+                        raise
+                    # too new for this Batocera: the version the add-on names runs on older ones
+                    version, _ = setup_emulator(key, False, report)
+                done.append(f"{name} {version} installed")
+            elif key not in wanted and installed(key):
+                report.message(f"Removing {name}")
+                remove_emulator(key)
+                done.append(f"{name} removed")
+        except (AddonError, OSError, tarfile.TarError) as error:
+            problems.append(f"{name}: {error}")
+    relink()
+    write_es_files()
+    return done, problems
+
+
+def remove_emulator(key):
+    """Removes an optional emulator. Its saves stay in /userdata/saves/ps5."""
+    folder = EMULATORS_DIR / key
+
+    def keep_newer(source, target):
+        return target if os.path.exists(target) else shutil.copy2(source, target)
+
+    with in_use(exclusive=True):
+        for name in emulators.EMULATORS[key].saves:
+            local = folder / name
+            # normally a link to the saves; a real folder is copied there first
+            if local.is_dir() and not local.is_symlink():
+                shutil.copytree(local, SAVES / key / name, dirs_exist_ok=True, copy_function=keep_newer)
+        shutil.rmtree(folder)
+        (EMULATORS_DIR / f"{key}.skipped").unlink(missing_ok=True)
+    if emulators.read_all(BATOCERA_CONF, "ps5", "").get("emulator") == key:
+        # it was the default for all PS5 games
+        set_default_emulator()
+
+
+def relink():
+    """The F1 entries, icons and so on for what is installed now."""
+    now = links()
+    for path, name in LINKS.items():
+        old = ROOT / path
+        if path not in now and old.is_symlink() and os.readlink(old) == str(HOME / name):
+            old.unlink()
+    make_links({ROOT / path: name for path, name in now.items()})
+
+
 def link():
     content.make_folders()
     for path, name in OLD_LINKS.items():
         old = ROOT / path
         if old.is_symlink() and os.readlink(old) == str(HOME / name):
             old.unlink()
-    make_links({ROOT / path: name for path, name in links().items()})
-    for name in ("es_systems_ps5.cfg", "es_features_ps5.cfg"):
-        # another PS5 add-on's uninstaller may have removed them
-        if ES_CONFIG.is_dir() and not os.path.lexists(ES_CONFIG / name):
-            make_links({ES_CONFIG / name: name})
+    relink()
+    # another PS5 add-on may have replaced or removed them
+    write_es_files()
     for game in converted_games():
         # the shared libraries moved together with the add-on
         if (game / "libs").is_symlink() and os.readlink(game / "libs") != str(RUNTIME / "libs"):
@@ -2056,6 +2167,9 @@ def check_system():
         results.append(("ok", f"Batocera {major}") if major >= ANYPS5_MIN_BATOCERA else
                        ("warn", f"Batocera {major}: AnyPS5 needs Batocera {ANYPS5_MIN_BATOCERA} or newer, so it is "
                                 "left out. KytyPS5, KytyPlus, SharpEmu and the artwork tools still work"))
+    if SBUA_KYTY.is_dir():
+        results.append(("warn", "SBUA's own KytyPS5 is installed too. This add-on includes KytyPS5 and uses the same "
+                                "saves, so you can uninstall that one in SBUA"))
     machine = os.uname().machine
     results.append(("ok" if machine == "x86_64" else "bad", f"CPU type: {machine}"))
     if machine == "x86_64":
@@ -2354,10 +2468,13 @@ def setup_emulator(key, update=False, report=None, local=None, release=None):
     return version, True
 
 
-def setup_emulators(update=False, report=None, local=None):
-    """Installs every emulator; one that fails does not stop the others. Returns lines to show."""
+def setup_emulators(update=False, report=None, local=None, wanted=()):
+    """Installs KytyPS5 and the optional emulators in wanted, and updates those already there; one that fails does
+    not stop the others. Returns lines to show."""
     lines = []
     for key, emulator in emulators.EMULATORS.items():
+        if key in emulators.OPTIONAL and key not in wanted and not installed(key):
+            continue
         try:
             version, changed = setup_emulator(key, update, report, local)
             lines.append(f"{emulator.name} {version} " + ("installed" if changed else "is already installed"))
@@ -2387,10 +2504,12 @@ def auto_update():
 
     auto_update_anyps5(log)
     for key, emulator in emulators.EMULATORS.items():
+        if not installed(key):
+            continue
         skipped = EMULATORS_DIR / f"{key}.skipped"
         try:
             release = latest_release(emulator.repo)
-            if not installed(key) or (skipped.is_file() and skipped.read_text().strip() == release[0]):
+            if (skipped.is_file() and skipped.read_text().strip() == release[0]):
                 continue
             version, changed = setup_emulator(key, True, Quiet(), release=release)
             if changed:
@@ -2551,7 +2670,12 @@ def main(arguments):
             except AddonError as error:
                 # the emulators and the rest of the add-on are still set up
                 print(f"[warn] AnyPS5: {error}")
-            print("\n".join(setup_emulators("--update" in rest, local=local)))
+            wanted = rest[rest.index("--with") + 1].lower().split(",") if "--with" in rest else []
+            wanted = list(emulators.OPTIONAL) if "all" in wanted else wanted
+            for name in sorted(set(wanted) - set(emulators.OPTIONAL) - {""}):
+                print(f"[warn] {name} is not an optional emulator. There are: {', '.join(emulators.OPTIONAL)}")
+            print("\n".join(setup_emulators("--update" in rest, local=local, wanted=wanted)))
+            write_es_files()
             return 0
         if command == "link":
             return link()

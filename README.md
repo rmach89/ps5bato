@@ -1,13 +1,14 @@
 # PS5 on Batocera
 
-An unofficial add-on that puts PlayStation 5 in EmulationStation. It installs:
+An unofficial add-on that puts PlayStation 5 in EmulationStation. AnyPS5 and KytyPS5 come with it; KytyPlus and
+SharpEmu are optional.
 
 | | What it does | Project |
 |---|---|---|
 | AnyPS5 | Converts a game into a native Linux program | https://github.com/boykopovar/AnyPS5 |
 | KytyPS5 | Runs the game folder directly | https://github.com/KytyPS5/KytyPS5 |
-| KytyPlus | A KytyPS5 variant tuned for integrated graphics | https://github.com/Coder787-source/KytyPlus |
-| SharpEmu | Runs the game folder directly | https://github.com/sharpemu/sharpemu |
+| KytyPlus (optional) | A KytyPS5 variant tuned for integrated graphics | https://github.com/Coder787-source/KytyPlus |
+| SharpEmu (optional) | Runs the game folder directly | https://github.com/sharpemu/sharpemu |
 
 All four are experimental, and most games do not run properly yet. Everything lives in `/userdata`.
 Batocera's own files are not changed.
@@ -17,7 +18,7 @@ extracted and decrypted. No games, firmware or keys are included. With AMD or In
 Batocera has `/dev/udmabuf`; the installer says whether yours does.
 
 **AnyPS5 does not work on Batocera 42 and older.** There the installer leaves AnyPS5 out and sets up everything
-else: KytyPS5, KytyPlus, SharpEmu, the PlayStation 5 system and the artwork tools, with the PS5 Scraper icon. The
+else: KytyPS5, the optional emulators, the PlayStation 5 system and the artwork tools, with the PS5 Scraper icon. The
 convert choices are hidden. After moving to
 Batocera 43 or newer, **Update everything** adds AnyPS5.
 
@@ -36,7 +37,14 @@ Over SSH or in a terminal on Batocera:
 
     curl -L https://github.com/rmach89/ps5bato/raw/refs/heads/main/install.sh | bash
 
-This downloads about 350 MB from the projects' official releases and checks each file against its checksum.
+To add the optional emulators right away, name them (or use `all`):
+
+    curl -L https://github.com/rmach89/ps5bato/raw/refs/heads/main/install.sh | bash -s -- --with kytyplus,sharpemu
+
+You can add or remove them at any time with **Optional emulators** in the converter. Only installed emulators are shown
+in EmulationStation and the F1 menu. An update keeps the ones you have.
+
+This downloads from the projects' official releases and checks each file against its checksum.
 EmulationStation reloads its game lists at the end, without restarting, so the F1 menu keeps working. The command is
 only needed once: after that, **Update everything** in the AnyPS5 converter updates the add-on, AnyPS5 and the
 emulators.
@@ -57,7 +65,8 @@ Press F1, then Applications > batocera.linux > AnyPS5 converter. Its menu:
 | Show the last game log | The newest game log, and **Send to the developer** |
 | Check this computer | What the PC has and lacks for PS5 games |
 | Add PS5 artwork to my themes | See *Themes* |
-| Update everything | The add-on, AnyPS5 and the emulators |
+| Optional emulators | Adds or removes KytyPlus and SharpEmu; saves are kept |
+| Update everything | The add-on, AnyPS5 and the installed emulators |
 | Settings | Artwork sites and logins, combined picture style, window style, stable or nightly AnyPS5, and going back to the previous AnyPS5 |
 
 The version is under the logo, with **Update available** when there is something new. The windows work with a
@@ -96,7 +105,7 @@ Ryzen TDP and video mode. Those apply only while the game runs and are put back 
 version does not support are not shown. KytyPS5 and KytyPlus use Batocera's language as the console language unless
 you choose another one.
 
-SharpEmu has its own F1 entry, and KytyPS5 and KytyPlus share one called Kyty, which asks which one to open
+SharpEmu has its own F1 entry once installed, and KytyPS5 and KytyPlus share one called Kyty, which asks which one to open
 (or opens the only one installed). They open the emulators' own windows. What you set
 in a Kyty window, controls included, also applies to games started from EmulationStation, unless EmulationStation's
 own options say otherwise. SharpEmu's window settings apply only to games started there.
@@ -254,6 +263,11 @@ logos are made by its community. Details and pictures from RAWG come from [rawg.
 Games run as root on Batocera, with no sandbox. Only run games you trust.
 
 ## BUA and SBUA
+
+**SBUA's own KytyPS5 add-on:** both can be installed. They use the same saves (`/userdata/saves/ps5/kyty`) and separate
+programs, but the same PlayStation 5 system in EmulationStation, and there this add-on's is used. If SBUA's installer or
+updater replaces it, the converter puts it back when it opens, and so does the next start of Batocera. As this add-on
+includes KytyPS5, SBUA's can be uninstalled. If you uninstall this one instead, SBUA's gets its system back.
 
 `menu-entry/` holds ready entries for the add-on menus of
 [BUA](https://github.com/batocera-unofficial-addons/batocera-unofficial-addons) and

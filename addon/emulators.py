@@ -134,6 +134,9 @@ EMULATORS = {
         r"sharpemu-.*linux-x64\.tar\.gz", "fffdf8744670b7bf8477ee28af18c909a95fb4ac355a7784f6570ab59f70c070",
         "SharpEmu", "SharpEmu", (".zar", ".exfat", ".pkg"), ("user",)),
 }
+# installed only when asked for, and what the choice says about them; KytyPS5 always comes with the add-on
+OPTIONAL = {"kytyplus": "a KytyPS5 variant tuned for integrated graphics",
+            "sharpemu": "also opens .exfat and unencrypted .pkg games"}
 # what EmulationStation lists: our own types, then the ones of batocera-unofficial-addons' PS5 add-on
 ARCHIVES = (".zar", ".exfat", ".pkg")
 PROGRAMS = (".elf", ".bin", ".self")
@@ -259,10 +262,12 @@ def read_settings(path, system, rom, emulator):
     return {name: value for name, value in options.items() if value in allowed[name]}
 
 
-def features_xml():
-    """es_features_ps5.cfg: what EmulationStation shows under Advanced Game Options."""
+def features_xml(names=tuple(OPTIONS)):
+    """es_features_ps5.cfg: what EmulationStation shows under Advanced Game Options, for the emulators in names."""
     lines = ['<?xml version="1.0" encoding="UTF-8"?>', "<features>"]
     for emulator, options in OPTIONS.items():
+        if emulator not in names:
+            continue
         lines.append(f'  <emulator name="{emulator}">')
         # Batocera's own options; power.py applies them
         lines += [f'    <sharedFeature value="{name}"/>' for name in power.NAMES]
@@ -275,9 +280,9 @@ def features_xml():
     return "\n".join(lines) + "\n</features>\n"
 
 
-def systems_xml():
+def systems_xml(names=tuple(OPTIONS)):
     cores = []
-    for name in OPTIONS:
+    for name in (name for name in OPTIONS if name in names):
         default = ' default="true"' if name == "kytyps5" else ""
         cores += [f'      <emulator name="{name}">', "        <cores>", f"          <core{default}>{name}</core>",
                   "        </cores>", "      </emulator>"]

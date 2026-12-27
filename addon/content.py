@@ -51,7 +51,7 @@ DLC: for KytyPS5, KytyPlus and SharpEmu it is hard-linked where they read it.
 For AnyPS5 it is listed in the game's anyps5-entitlements.ini. AnyPS5 only
 checks that a DLC is owned, so DLC that adds new content may not work there.
 
-Fake packages (.pkg) can go here too: choose "Unpack PKG updates and DLC" first,
+Fake packages (.pkg or .fpkg) can go here too: choose "Unpack PKG updates and DLC" first,
 which unpacks each one into a folder beside it. Retail packages from the
 PlayStation Store or a disc are encrypted with the console's keys and cannot be.
 

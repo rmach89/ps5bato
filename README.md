@@ -142,13 +142,13 @@ it found for your games, by their ID, and you tick what to add.
   KytyPlus get it when a game starts. For AnyPS5 games, the DLC is listed in the game's `anyps5-entitlements.ini`.
   AnyPS5 only checks that a DLC is owned, so DLC that adds new content may not work there.
 
-Fake packages (`.pkg`) can be unpacked first with **Unpack PKG updates and DLC** (see *Fake PKG packages*).
+Fake packages (`.pkg` or `.fpkg`) can be unpacked first with **Unpack PKG updates and DLC** (see *Fake PKG packages*).
 
 ## Fake PKG packages
 
 Fake packages (fPKG) can be unpacked, so every emulator can use them:
 
-- **Games:** put the `.pkg` in `/userdata/roms/ps5` and choose **Unpack PKG games**. Each one is unpacked there into
+- **Games:** put the `.pkg` or `.fpkg` in `/userdata/roms/ps5` and choose **Unpack PKG games**. Each one is unpacked there into
   a game folder named `Title [ID].ps5` and added to the game list. Afterwards you can delete the packages, or keep
   them hidden in the list.
 - **Updates and DLC:** put them in `/userdata/updates_dlc/ps5-content/update` or `.../dlc` and choose

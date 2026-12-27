@@ -727,17 +727,20 @@ def package_kind(path):
     return "ps5" if magic == PS5_PKG else "ps4" if magic == PS4_PKG else None
 
 
+PKG_SUFFIXES = (".pkg", ".fpkg")
+
+
 def game_packages():
-    """The .pkg files in /userdata/roms/ps5."""
-    return sorted(p for p in ROMS.glob("*.pkg") if p.is_file()) if ROMS.is_dir() else []
+    """The .pkg and .fpkg files in /userdata/roms/ps5."""
+    return sorted(p for p in ROMS.iterdir() if p.suffix.lower() in PKG_SUFFIXES and p.is_file()) if ROMS.is_dir() else []
 
 
 def content_packages():
     """The .pkg files in the update and DLC folders, with where each one is unpacked."""
     found = []
     for top in (content.UPDATES, content.DLC):
-        for path in sorted(top.rglob("*.pkg")) if top.is_dir() else []:
-            if path.is_file() and len(path.relative_to(top).parts) <= 3:
+        for path in sorted(top.rglob("*")) if top.is_dir() else []:
+            if path.suffix.lower() in PKG_SUFFIXES and path.is_file() and len(path.relative_to(top).parts) <= 3:
                 found.append(path)
     return found
 

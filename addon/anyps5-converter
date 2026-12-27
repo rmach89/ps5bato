@@ -404,12 +404,12 @@ def instructions(title, body):
 
 def unpack_games():
     """Fake PS5 game packages in /userdata/roms/ps5, unpacked there into game folders."""
-    howto = (f"Put fake PS5 game packages (.pkg) in {anyps5.ROMS}\n"
+    howto = (f"Put fake PS5 game packages (.pkg or .fpkg) in {anyps5.ROMS}\n"
              "Each one is unpacked there into a game folder that KytyPS5, KytyPlus and SharpEmu can open, "
              "and that you can convert for AnyPS5.\n" + PKG_LIMITS)
     packages = anyps5.game_packages()
     if not packages:
-        instructions("Unpack PKG games", howto + "\n\nNo .pkg files are there yet.")
+        instructions("Unpack PKG games", howto + "\n\nNo .pkg or .fpkg files are there yet.")
         return
     found = {str(path): path for path in packages}
     chosen = pick_games(howto + "\n\nChoose the packages to unpack:",
@@ -427,7 +427,7 @@ def unpack_games():
     show("Finished", body, "dialog-warning" if problems else "dialog-information")
     if done:
         unpacked = [path for path, _target, _title in done]
-        if ask("Delete the packages?", "The games are unpacked, so their .pkg files are no longer needed. Delete "
+        if ask("Delete the packages?", "The games are unpacked, so their package files are no longer needed. Delete "
                f"{len(unpacked)} package{'s' if len(unpacked) != 1 else ''} to free the space? If you keep them, "
                "they are hidden in the game list so the games do not show twice.", "Delete"):
             for path in unpacked:
@@ -441,13 +441,13 @@ def unpack_games():
 
 def unpack_content():
     """Fake update and DLC packages in the update and DLC folders, unpacked beside them."""
-    howto = (f"Put fake PS5 update packages (.pkg) in {anyps5.content.UPDATES}\n"
+    howto = (f"Put fake PS5 update packages (.pkg or .fpkg) in {anyps5.content.UPDATES}\n"
              f"and fake DLC packages in {anyps5.content.DLC}\n"
              "Each one is unpacked into a folder beside it. Then choose Add updates and DLC to add them to your "
              "games.\n" + PKG_LIMITS)
     packages = anyps5.content_packages()
     if not packages:
-        instructions("Unpack PKG updates and DLC", howto + "\n\nNo .pkg files are there yet.")
+        instructions("Unpack PKG updates and DLC", howto + "\n\nNo .pkg or .fpkg files are there yet.")
         return
     found = {str(path): path for path in packages}
     chosen = pick_games(howto + "\n\nChoose the packages to unpack:",

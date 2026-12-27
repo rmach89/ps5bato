@@ -11,6 +11,8 @@
 // and asks ScreenScraper for Switch 2 for Batocera with the add-on's developer login, which stays here:
 //   GET /switch2/screenscraper/<page>?<ScreenScraper's own query, without devid, devpassword or softname>
 // and the same for the AnyPS5 converter at /ps5/screenscraper/<page> (with X-PS5-Batocera: screenscraper-1)
+// and for Transfer Pak for Batocera, which gets its cartridge pictures there, at
+//   GET /transferpak/screenscraper/<page>   (with X-Transfer-Pak: screenscraper-1)
 // and asks TheGamesDB for the AnyPS5 converter with the add-on's API key, which stays here:
 //   GET /ps5/thegamesdb/<path>?<TheGamesDB's own query, without apikey>   (with X-PS5-Batocera: thegamesdb-1)
 // and IGDB and RAWG the same way, with the add-on's keys:
@@ -34,6 +36,7 @@
 //   SS_DEVPASSWORD      secret: ScreenScraper developer password
 //   SS_SOFTNAME         text, optional: the software name sent to ScreenScraper, switch2bato when not set
 //   SS_PS5_SOFTNAME     text, optional: the same for the AnyPS5 converter, ps5bato when not set
+//   SS_TPAK_SOFTNAME    text, optional: the same for Transfer Pak for Batocera, transferpak when not set
 //   SS_LIMIT            optional rate limiting binding: limits each computer's ScreenScraper requests
 //   TGDB_KEY            secret, optional: TheGamesDB API key (without it, /ps5/thegamesdb/ is off)
 //   IGDB_ID             secret, optional: Twitch client ID for IGDB (without it, /ps5/igdb/ is off)
@@ -147,6 +150,8 @@ const SS_APPS = [
    softname: env => env.SS_SOFTNAME || "switch2bato"},
   {prefix: "/ps5/screenscraper/", header: "X-PS5-Batocera", who: "the AnyPS5 converter",
    softname: env => env.SS_PS5_SOFTNAME || "ps5bato"},
+  {prefix: "/transferpak/screenscraper/", header: "X-Transfer-Pak", who: "Transfer Pak for Batocera",
+   softname: env => env.SS_TPAK_SOFTNAME || "transferpak"},
 ];
 
 function ssApp(pathname) {

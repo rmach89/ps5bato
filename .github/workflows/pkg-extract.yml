@@ -1,0 +1,79 @@
+name: PKG extractor
+
+# Builds tools/pkg-extract inside a SharpEmu checkout and publishes it as a pkg-extract-* release,
+# which the add-on downloads the first time it unpacks a package.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - tools/pkg-extract/**
+      - .github/workflows/pkg-extract.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pkg-extract
+  cancel-in-progress: false
+
+env:
+  # SharpEmu's package reader, at a release
+  SHARPEMU_REF: v0.0.10-release.2
+
+jobs:
+  build:
+    name: Build the extractor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ps5bato
+
+      - uses: actions/checkout@v4
+        with:
+          repository: sharpemu/sharpemu
+          ref: ${{ env.SHARPEMU_REF }}
+          path: sharpemu
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: sharpemu/global.json
+
+      - name: Build
+        run: |
+          cp -r ps5bato/tools/pkg-extract sharpemu/tools/ps5-pkg-extract
+          cd sharpemu
+          dotnet publish tools/ps5-pkg-extract/ps5-pkg-extract.csproj -c Release -r linux-x64 -o "$GITHUB_WORKSPACE/out"
+          ls -la "$GITHUB_WORKSPACE/out"
+
+      - name: Check it opens
+        run: |
+          set +e
+          "$GITHUB_WORKSPACE/out/ps5-pkg-extract" info /nonexistent.pkg
+          code=$?
+          echo "exit code $code"
+          [ "$code" = 2 ]
+
+      - name: Package
+        id: package
+        run: |
+          version="$(date -u +%Y%m%d%H%M)-$(git -C sharpemu rev-parse --short=10 HEAD)"
+          mkdir -p dist/ps5-pkg-extract
+          cp out/ps5-pkg-extract dist/ps5-pkg-extract/
+          cp ps5bato/tools/pkg-extract/README.md dist/ps5-pkg-extract/
+          cp sharpemu/LICENSE.txt dist/ps5-pkg-extract/LICENSE.txt
+          tar -C dist -czf "ps5-pkg-extract-$version-linux-x64.tar.gz" ps5-pkg-extract
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.package.outputs.version }}
+        run: |
+          gh release create "pkg-extract-$VERSION" "ps5-pkg-extract-$VERSION-linux-x64.tar.gz" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+            --title "PKG extractor $VERSION" \
+            --notes "Unpacks fake PS4 and PS5 packages for the PS5 on Batocera add-on. Built from SharpEmu $SHARPEMU_REF (GPL-2.0-or-later); source in tools/pkg-extract."

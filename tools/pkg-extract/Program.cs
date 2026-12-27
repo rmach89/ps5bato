@@ -6,8 +6,8 @@
 // Retail packages are encrypted with the console's keys and cannot be read.
 //
 //   ps5-pkg-extract info <file.pkg>               one line of JSON about the package; "readable" is false
-//                                                 when its files cannot be read: a retail package, or a DLC
-//                                                 that is only a licence (an unlocker)
+//                                                 when its files cannot be read (an encrypted package),
+//                                                 with the reason in "reason"
 //   ps5-pkg-extract extract <file.pkg> <folder>   "@@progress <percent>" lines while it writes
 //
 // Exit codes: 0 done, 1 failed, 2 wrong arguments, 3 not a package this can read (retail or damaged).

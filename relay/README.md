@@ -29,4 +29,7 @@ GitHub key is kept by Cloudflare as a secret and is never in the app or in this 
 Opening the address in a browser shows one line of text: that is how to tell it is running. It only takes logs
 from the converter.
 
+The same relay takes the logs of Switch 2 for Batocera (issues on `rmach89/Switch-2-for-Batocera`) and Xenia Manager
+(issues on `rmach89/xenia-manager-es`). Add those repositories to the token in step 1, with the same *Issues* permission.
+
 If the token is ever leaked, delete it on GitHub and make a new one (step 1 and 3); the app does not change.

@@ -26,6 +26,9 @@ GitHub key is kept by Cloudflare as a secret and is never in the app or in this 
    - `IGDB_ID` and `IGDB_SECRET`: a client ID and secret from https://dev.twitch.tv/console/apps
    - `RAWG_KEY`: a RAWG API key from https://rawg.io/apidocs
 
+7. **TPak2Game's reports** go to `rmach89/TPak2Game`. Edit the token from step 1: add that repository to the selected ones, so it
+   has *Issues*, *Read and write* there too. `TPAK_REPOSITORY` (type *Text*) sends them somewhere else.
+
 Opening the address in a browser shows one line of text: that is how to tell it is running. It only takes logs
 from the converter.
 

@@ -10,6 +10,7 @@
 // and takes Switch 2 for Batocera's logs too (POST / with X-Switch2-Batocera: log-1), as issues on its repository,
 // and Xenia Manager's (POST / with X-Xenia-Manager: log-1), as issues on github.com/rmach89/xenia-manager-es;
 //   GET /xenia-manager/ready says whether it takes them,
+// and TPak2Game's (POST / with X-Transfer-Pak: log-1), as issues on its repository,
 // and asks ScreenScraper for Switch 2 for Batocera with the add-on's developer login, which stays here:
 //   GET /switch2/screenscraper/<page>?<ScreenScraper's own query, without devid, devpassword or softname>
 // and the same for the AnyPS5 converter at /ps5/screenscraper/<page> (with X-PS5-Batocera: screenscraper-1),
@@ -36,6 +37,8 @@
 //   SWITCH2_REPOSITORY  text, optional: where Switch 2 logs go, rmach89/Switch-2-for-Batocera when not set
 //                       (give GITHUB_TOKEN Issues "Read and write" on it too)
 //   XENIA_REPOSITORY    text, optional: where Xenia Manager's logs go, rmach89/xenia-manager-es when not set
+//                       (give GITHUB_TOKEN Issues "Read and write" on it too)
+//   TPAK_REPOSITORY     text, optional: where TPak2Game's reports go, rmach89/TPak2Game when not set
 //                       (give GITHUB_TOKEN Issues "Read and write" on it too)
 //   SS_DEVID            secret, optional: ScreenScraper developer ID (without it, /switch2/screenscraper/ is off)
 //   SS_DEVPASSWORD      secret: ScreenScraper developer password
@@ -434,9 +437,11 @@ export default {
         ? {repository: env.REPOSITORY, from: "the AnyPS5 converter", key: ""}
         : request.headers.get("X-Xenia-Manager") === "log-1"
           ? {repository: env.XENIA_REPOSITORY || "rmach89/xenia-manager-es", from: "Xenia Manager", key: "xenia:"}
-          : null;
+          : request.headers.get("X-Transfer-Pak") === "log-1"
+            ? {repository: env.TPAK_REPOSITORY || "rmach89/TPak2Game", from: "TPak2Game", key: "tpak:"}
+            : null;
     if (!app) {
-      return answer({error: "This address only takes logs from the AnyPS5 converter, Switch 2 Manager and Xenia Manager."}, 403);
+      return answer({error: "This address only takes logs from the AnyPS5 converter, Switch 2 Manager, Xenia Manager and TPak2Game."}, 403);
     }
     if (!env.GITHUB_TOKEN || !app.repository) {
       return answer({error: "The relay is not set up yet."}, 503);

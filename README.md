@@ -1,7 +1,7 @@
 # PS5 on Batocera
 
 An unofficial add-on that puts PlayStation 5 in EmulationStation. AnyPS5 and KytyPS5 come with it; KytyPlus and
-SharpEmu are optional.
+SharpEmu are optional. Installed from SBUA or BUA, only AnyPS5 comes with it (see *BUA and SBUA*).
 
 | | What it does | Project |
 |---|---|---|
@@ -19,8 +19,8 @@ Batocera has `/dev/udmabuf`; the installer says whether yours does.
 
 **AnyPS5 does not work on Batocera 42 and older.** There the installer leaves AnyPS5 out and sets up everything
 else: KytyPS5, the optional emulators, the PlayStation 5 system and the artwork tools, with the PS5 Scraper icon. The
-convert choices are hidden. After moving to
-Batocera 43 or newer, **Update everything** adds AnyPS5.
+convert choices are hidden. After moving to Batocera 43 or newer, **Update everything** (or an update from SBUA or BUA)
+adds AnyPS5.
 
 **About `/dev/udmabuf`:** Batocera's releases do not include it, and this add-on cannot add it: it is part of the
 Linux kernel, so Batocera has to turn it on in its own kernel (`CONFIG_UDMABUF`). In December 2026 it is turned on in
@@ -65,7 +65,7 @@ Press F1, then Applications > batocera.linux > AnyPS5 converter. Its menu:
 | Show the last game log | The newest game log, and **Send to the developer** |
 | Check this computer | What the PC has and lacks for PS5 games |
 | Add PS5 artwork to my themes | See *Themes* |
-| Optional emulators | Adds or removes KytyPlus and SharpEmu; saves are kept |
+| Optional emulators | Adds or removes KytyPlus and SharpEmu, and KytyPS5 when installed from SBUA or BUA; saves are kept |
 | Update everything | The add-on, AnyPS5 and the installed emulators (not shown when SBUA or BUA installed it) |
 | Settings | Artwork sites and logins, combined picture style, window style, stable or nightly AnyPS5, and going back to the previous AnyPS5 |
 
@@ -79,25 +79,27 @@ mouse, a keyboard or a controller.
 2. Close the file manager. The game is under PlayStation 5. A converted game is saved as `Title [ID] AnyPS5.ps5` and
    listed as "Title (AnyPS5)", so it stays apart from the game folder itself, which can be in the list too. When the
    conversion is done you can type another name for the list; you can also rename the folder or change the name later
-   in EmulationStation, and the add-on leaves both alone. Converted games start in AnyPS5, others in KytyPS5.
+   in EmulationStation, and the add-on leaves both alone. Converted games start in AnyPS5, others in KytyPS5
+   when it is installed.
 
 You can also right-click a game folder and choose **Convert PS5 game with AnyPS5**, in Batocera's file manager (F1) or
 in Dolphin, under *Batocera*, with the KDE Plasma desktop from BUA or SBUA.
 
 **To play a game without converting it,** copy its folder straight into `/userdata/roms/ps5`, with any name. At the
 next boot, or when you open the AnyPS5 converter, it shows as one game with its own name and icon, and starts in
-KytyPS5. Your folder is not moved or renamed: a `.ps5` link is put beside it, and the files inside it are hidden in the
+KytyPS5, or in another installed emulator when there is no KytyPS5. With none installed, a message says so. Your folder is not moved or renamed: a `.ps5` link is put beside it, and the files inside it are hidden in the
 game list.
 
 | File type | Opened by |
 |---|---|
-| `.ps5` (a game folder) | KytyPS5 (default), KytyPlus, SharpEmu; AnyPS5 once converted |
+| `.ps5` (a game folder) | KytyPS5 (default when installed), KytyPlus, SharpEmu; AnyPS5 once converted |
 | `.elf` `.bin` `.self` (a program, such as `eboot.bin`) | KytyPS5, KytyPlus, SharpEmu |
 | `.json` (a game's `param.json`) | Starts the game it belongs to |
 | `.zar` | KytyPS5, KytyPlus, SharpEmu |
 | `.exfat`, unencrypted `.pkg` | SharpEmu |
 
-**Choosing an emulator:** a converted game starts in AnyPS5, any other game in KytyPS5. To use another one for a game,
+**Choosing an emulator:** a converted game starts in AnyPS5, any other game in KytyPS5 (or in another installed
+emulator when there is no KytyPS5). Only installed emulators can be chosen. To use another one for a game,
 hold the button on it > Advanced game options > Emulator; that choice is always kept. To change the default for games
 that are not converted, use the PlayStation 5 system's advanced options. The same menu has each emulator's display,
 graphics and other options, and Batocera's own power mode, battery mode (on handhelds), CPU cores, thermal profile,
@@ -123,9 +125,12 @@ its windows dark or light; the default follows Batocera.
 
 ## Updates
 
-At each boot the service looks for new official releases of all four, checks them, and converts your games again
-when AnyPS5 changed. **Update everything** in the AnyPS5 converter does the same straight away, updates PS5 on
-Batocera itself, and opens the converter again as the new version. The converter shows **Update available** under
+This is for an add-on installed directly; SBUA and BUA update theirs themselves (see *BUA and SBUA*).
+
+At each boot the service looks for new official releases of AnyPS5 and the installed emulators, checks them, and converts your games again
+when AnyPS5 changed. **Update everything** in the AnyPS5 converter updates them straight away, and PS5 on
+Batocera itself, and opens the converter again as the new version; if AnyPS5 changed, choose **Convert games again**
+afterwards. The converter shows **Update available** under
 its version when any of them has a newer version (it asks GitHub each time it opens; unchanged answers do not count
 against GitHub's limit).
 
@@ -271,12 +276,12 @@ with the command above. Running that command, or installing from the menu, switc
 From those menus only AnyPS5 is installed, and KytyPS5 is a choice under **Optional emulators** like the other two. Until
 an emulator is added, only converted games start. (On Batocera 42 and older, where AnyPS5 does not work, KytyPS5 is
 installed.) Emulators you already have are kept.
+After an update brings a newer AnyPS5, choose **Convert games again** so your converted games use it.
 
 **SBUA's own KytyPS5 add-on:** if it is installed first, this add-on uses its KytyPS5 instead of installing a second one.
 SBUA then updates it, and **Update everything** leaves it alone. If you uninstall it, this add-on installs its own copy
 the next time the converter opens or Batocera starts (this needs the internet), or, when it was itself installed from
-SBUA or BUA, offers it under **Optional emulators**. If this add-on already has its own
-copy, it keeps using that one, and SBUA's can be uninstalled.
+SBUA or BUA, offers it under **Optional emulators**. If this add-on already has its own copy, it keeps using that one, and SBUA's can be uninstalled.
 
 Saves are shared (`/userdata/saves/ps5/kyty`). In EmulationStation this add-on's PlayStation 5 system is used: if SBUA's
 installer or updater replaces it, it is put back when the converter opens or Batocera starts. If you uninstall this

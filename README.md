@@ -145,8 +145,8 @@ an AnyPS5 update. Turn updates off with `AUTO_UPDATE=no` in `/userdata/system/ad
 ## Game updates and DLC
 
 Put decrypted game updates in `/userdata/updates_dlc/ps5-content/update` and decrypted DLC in
-`/userdata/updates_dlc/ps5-content/dlc`, one folder each, as dumped (with its `sce_sys/param.json`). `/userdata/updates_dlc/ps5-content/info.txt`
-says the same. Then choose
+`/userdata/updates_dlc/ps5-content/dlc`, one folder each, as dumped (with its `sce_sys/param.json`).
+`/userdata/updates_dlc/ps5-content/info.txt` says the same. Then choose
 **Add updates and DLC to AnyPS5 games** or **Add updates and DLC to emulator games** in the converter. It lists what
 it found for your games, by their ID, and you tick what to add.
 
@@ -246,7 +246,8 @@ back. Templates use Skraper's mix format; add your own as a folder with a `templ
 | MobyGames | A paid API key, from your profile at https://www.mobygames.com |
 
 Logins are kept in `/userdata/system/add-ons/ps5/scraper.conf`, which only root can read, and are sent only to the site
-they belong to. Your ScreenScraper and IGDB logins from EmulationStation are used when they are there.
+they belong to. The one exception: without a developer ID of your own, your ScreenScraper user name and password go to
+ScreenScraper through the add-on's relay (`relay/`), which adds its developer ID and does not store them. Your ScreenScraper and IGDB logins from EmulationStation are used when they are there.
 
 SteamGridDB is not sorted by console, so it is matched by the game's name alone; its covers, wide backgrounds and
 logos are made by its community. Details and pictures from RAWG come from [rawg.io](https://rawg.io).
@@ -259,11 +260,12 @@ logos are made by its community. Details and pictures from RAWG come from [rawg.
 | Service that recreates the symlinks at boot, tidies new game folders and updates | `/userdata/system/services/ps5` |
 | PS5 system and its options | `es_systems_ps5.cfg` and `es_features_ps5.cfg` in `/userdata/system/configs/emulationstation` |
 | Games | `/userdata/roms/ps5` |
+| Game updates and DLC to add | `/userdata/updates_dlc/ps5-content` |
 | Saves | `/userdata/saves/ps5` |
 | Logs | `anyps5*.log` and the emulators' logs in `/userdata/system/logs` |
 | Settings | `anyps5.conf` (add-on) and `scraper.conf` (artwork) in `/userdata/system/add-ons/ps5` |
 | Combined picture templates | `/userdata/system/add-ons/ps5/mix` |
-| Log relay (Cloudflare Worker) | `relay/` in this repository |
+| Relay for logs and artwork sites (Cloudflare Worker) | `relay/` in this repository |
 
 Games run as root on Batocera, with no sandbox. Only run games you trust.
 

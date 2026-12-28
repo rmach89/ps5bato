@@ -11,6 +11,9 @@
 // and Xenia Manager's (POST / with X-Xenia-Manager: log-1), as issues on github.com/rmach89/xenia-manager-es;
 //   GET /xenia-manager/ready says whether it takes them,
 // and TPak2Game's (POST / with X-Transfer-Pak: log-1), as issues on its repository,
+// and Amazon Luna for Batocera's (POST / with X-Amazon-Luna: log-1), as issues on
+// github.com/rmach89/luna-batocera-hippos;
+//   GET /amazon-luna/ready says whether it takes them,
 // and asks ScreenScraper for Switch 2 for Batocera with the add-on's developer login, which stays here:
 //   GET /switch2/screenscraper/<page>?<ScreenScraper's own query, without devid, devpassword or softname>
 // and the same for the AnyPS5 converter at /ps5/screenscraper/<page> (with X-PS5-Batocera: screenscraper-1),
@@ -39,6 +42,8 @@
 //   XENIA_REPOSITORY    text, optional: where Xenia Manager's logs go, rmach89/xenia-manager-es when not set
 //                       (give GITHUB_TOKEN Issues "Read and write" on it too)
 //   TPAK_REPOSITORY     text, optional: where TPak2Game's reports go, rmach89/TPak2Game when not set
+//                       (give GITHUB_TOKEN Issues "Read and write" on it too)
+//   LUNA_REPOSITORY     text, optional: where Amazon Luna's logs go, rmach89/luna-batocera-hippos when not set
 //                       (give GITHUB_TOKEN Issues "Read and write" on it too)
 //   SS_DEVID            secret, optional: ScreenScraper developer ID (without it, /switch2/screenscraper/ is off)
 //   SS_DEVPASSWORD      secret: ScreenScraper developer password
@@ -427,6 +432,9 @@ export default {
     if (request.method === "GET" && url.pathname === "/xenia-manager/ready") {
       return answer({ready: Boolean(env.GITHUB_TOKEN)});
     }
+    if (request.method === "GET" && url.pathname === "/amazon-luna/ready") {
+      return answer({ready: Boolean(env.GITHUB_TOKEN)});
+    }
     if (request.method !== "POST") {
       return new Response("PS5 on Batocera log relay. The AnyPS5 converter sends logs here.\n");
     }
@@ -439,9 +447,11 @@ export default {
           ? {repository: env.XENIA_REPOSITORY || "rmach89/xenia-manager-es", from: "Xenia Manager", key: "xenia:"}
           : request.headers.get("X-Transfer-Pak") === "log-1"
             ? {repository: env.TPAK_REPOSITORY || "rmach89/TPak2Game", from: "TPak2Game", key: "tpak:"}
-            : null;
+            : request.headers.get("X-Amazon-Luna") === "log-1"
+              ? {repository: env.LUNA_REPOSITORY || "rmach89/luna-batocera-hippos", from: "Amazon Luna for Batocera", key: "luna:"}
+              : null;
     if (!app) {
-      return answer({error: "This address only takes logs from the AnyPS5 converter, Switch 2 Manager, Xenia Manager and TPak2Game."}, 403);
+      return answer({error: "This address only takes logs from the AnyPS5 converter, Switch 2 Manager, Xenia Manager, TPak2Game and Amazon Luna."}, 403);
     }
     if (!env.GITHUB_TOKEN || !app.repository) {
       return answer({error: "The relay is not set up yet."}, 503);

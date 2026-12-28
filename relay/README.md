@@ -28,6 +28,10 @@ GitHub key is kept by Cloudflare as a secret and is never in the app or in this 
 
 7. **TPak2Game's reports** go to `rmach89/TPak2Game`. Edit the token from step 1: add that repository to the selected ones, so it
    has *Issues*, *Read and write* there too. `TPAK_REPOSITORY` (type *Text*) sends them somewhere else.
+8. **Amazon Luna for Batocera's logs** (Settings > Help and maintenance > Send to the developer) go to
+   `rmach89/luna-batocera-hippos`. Edit the token from step 1: add that repository to the selected ones, so it has
+   *Issues*, *Read and write* there too. `LUNA_REPOSITORY` (type *Text*) sends them somewhere else. The app asks
+   `/amazon-luna/ready` first, and has its own limit of 5 logs a day per computer.
 
 Opening the address in a browser shows one line of text: that is how to tell it is running. It only takes logs
 from the converter.

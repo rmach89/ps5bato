@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import difflib
 import html
@@ -281,7 +282,12 @@ class ScreenScraper:
             return fetch_json("https://api.screenscraper.fr/api2/jeuRecherche.php?" + query(
                 devid=s.get("SS_DEVID"), devpassword=s.get("SS_DEVPASSWORD"), softname="ps5bato", **asked))
         # the add-on's developer ID, which the relay adds; picture links come back through the relay too
-        return fetch_json(RELAY.rstrip("/") + "/ps5/screenscraper/jeuRecherche.php?" + query(**asked), headers=SS_MARK)
+        asked, headers = dict(asked), dict(SS_MARK)
+        user, password = asked.pop("ssid", ""), asked.pop("sspassword", "")
+        if user and password:
+            # in a header, so the login is not part of an address that a server might log
+            headers["Authorization"] = "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
+        return fetch_json(RELAY.rstrip("/") + "/ps5/screenscraper/jeuRecherche.php?" + query(**asked), headers=headers)
 
     def read(self, game):
         def text(value):

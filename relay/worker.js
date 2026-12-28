@@ -10,7 +10,8 @@
 // and takes Switch 2 for Batocera's logs too (POST / with X-Switch2-Batocera: log-1), as issues on its repository,
 // and asks ScreenScraper for Switch 2 for Batocera with the add-on's developer login, which stays here:
 //   GET /switch2/screenscraper/<page>?<ScreenScraper's own query, without devid, devpassword or softname>
-// and the same for the AnyPS5 converter at /ps5/screenscraper/<page> (with X-PS5-Batocera: screenscraper-1)
+// and the same for the AnyPS5 converter at /ps5/screenscraper/<page> (with X-PS5-Batocera: screenscraper-1),
+// which sends a person's own ScreenScraper login, if any, in an Authorization: Basic header
 // and for Transfer Pak for Batocera, which gets its cartridge pictures there, at
 //   GET /transferpak/screenscraper/<page>   (with X-Transfer-Pak: screenscraper-1)
 // and asks TheGamesDB for the AnyPS5 converter with the add-on's API key, which stays here:
@@ -160,6 +161,18 @@ function ssApp(pathname) {
 const SS_LOGIN = ["devid", "devpassword", "softname"];
 const SS_USER = ["ssid", "sspassword"];
 
+function personalLogin(request) {
+  const [kind, value] = (request.headers.get("Authorization") || "").split(" ");
+  if (kind !== "Basic" || !value) return null;
+  try {
+    const text = new TextDecoder().decode(Uint8Array.from(atob(value), c => c.charCodeAt(0)));
+    const colon = text.indexOf(":");
+    return colon > 0 && colon < text.length - 1 ? {user: text.slice(0, colon), password: text.slice(colon + 1)} : null;
+  } catch (error) {
+    return null;
+  }
+}
+
 async function screenscraper(request, env, url, context, app) {
   const SS_PREFIX = app.prefix;
   if (request.headers.get(app.header) !== "screenscraper-1") {
@@ -181,6 +194,13 @@ async function screenscraper(request, env, url, context, app) {
   // what was asked, without any login: the add-on's is added below, the person's own is passed on
   const asked = new URLSearchParams(url.search);
   SS_LOGIN.forEach(name => asked.delete(name));
+  // the person's own login comes in the Authorization header, which stays out of addresses and so out of any log;
+  // older versions of the add-on put it in the address
+  const own = personalLogin(request);
+  if (own) {
+    asked.set("ssid", own.user);
+    asked.set("sspassword", own.password);
+  }
   const personal = SS_USER.some(name => asked.get(name));
   const shared = new URLSearchParams(asked);
   SS_USER.forEach(name => shared.delete(name));

@@ -36,6 +36,10 @@ GitHub key is kept by Cloudflare as a secret and is never in the app or in this 
    Edit the token from step 1: add that repository to the selected ones, so it has *Issues*, *Read and write* there too.
    `GFN_REPOSITORY` (type *Text*) sends them somewhere else. The add-on asks `/geforce-now/ready` first, and has its own
    limit of 5 logs a day per computer.
+10. **Xbox Cloud Gaming for Batocera's logs** (Settings > Help and maintenance > Send to the developer) go to
+    `rmach89/xcloud-batocera-hippos`. Edit the token from step 1: add that repository to the selected ones, so it has
+    *Issues*, *Read and write* there too. `XCLOUD_REPOSITORY` (type *Text*) sends them somewhere else. The app asks
+    `/xbox-cloud-gaming/ready` first, and has its own limit of 5 logs a day per computer.
 
 Opening the address in a browser shows one line of text: that is how to tell it is running. It only takes logs
 from the converter.

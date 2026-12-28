@@ -8,7 +8,8 @@
 #
 # SBUA's and BUA's menus run it with --from-sbua or --from-bua: they update the add-on then, and the converter does not.
 #
-# AnyPS5 and KytyPS5 are always installed. KytyPlus and SharpEmu are optional: --with adds them, and so does
+# AnyPS5 and KytyPS5 are installed; KytyPlus and SharpEmu are optional. From SBUA's and BUA's menus only AnyPS5 is
+# installed and KytyPS5 is optional too. --with adds optional ones, and so does
 # "Optional emulators" in the converter.
 #
 # The converter's "Update" runs it with --from-app: everything is updated to the newest version, and
@@ -229,8 +230,13 @@ install() {
         return
     fi
     echo "PS5 on Batocera is installed. Put your PS5 games in /userdata/roms/ps5."
-    echo "F1 > Applications > batocera.linux has the AnyPS5 converter and KytyPS5's own window."
-    echo "KytyPlus and SharpEmu are optional: add them under Optional emulators in the converter."
+    echo "F1 > Applications > batocera.linux has the AnyPS5 converter."
+    if [ -n "$store" ]; then
+        echo "KytyPS5, KytyPlus and SharpEmu, which run games without converting them, are optional:"
+    else
+        echo "KytyPlus and SharpEmu are optional:"
+    fi
+    echo "add them under Optional emulators in the converter."
     if [ -d "$SBUA_KYTY" ] && [ -f "$ADDON/emulators/kytyps5/kyty_emulator" ]; then
         echo "Note: SBUA's own KytyPS5 is installed too. This add-on includes KytyPS5 and uses the same saves,"
         echo "so you can uninstall that one in SBUA."

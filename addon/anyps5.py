@@ -58,6 +58,8 @@ ART_CACHE = HOME / "artwork"
 EMULATORS_DIR = HOME / "emulators"
 # SBUA's own KytyPS5 add-on; its copy is used when this add-on has none
 SBUA_KYTY = USERDATA / "system/add-ons/kytyps5"
+# there once the user has been through Optional emulators
+CHOSEN = HOME / ".emulators-chosen"
 CONF = HOME / "anyps5.conf"
 ROMS = USERDATA / "roms/ps5"
 SAVES = USERDATA / "saves/ps5"
@@ -145,8 +147,8 @@ def links():
     for key in emulators.OPTIONAL:
         if not installed(key):
             chosen.pop(f"usr/share/applications/{key}.desktop", None)
-    if uses_sbua_kyty() and not installed("kytyplus"):
-        # SBUA's add-on has its own F1 entry for the same program
+    if not installed("kytyplus") and (uses_sbua_kyty() or "kytyps5" in optional() and not installed("kytyps5")):
+        # there is no Kyty, or SBUA's add-on has its own F1 entry for the same program
         chosen.pop("usr/share/applications/kyty.desktop")
     chosen["usr/share/icons/batocera/anyps5.png"] = app_icon()
     chosen["usr/share/applications/anyps5-converter.desktop"] = ("anyps5-converter.desktop" if anyps5_supported()
@@ -1443,21 +1445,36 @@ def managed_by():
         return ""
 
 
+def optional():
+    """The emulators the user chooses, with what the choice says about them. Installed from SBUA or BUA, the add-on
+    brings only AnyPS5 and every emulator is a choice; installed directly, KytyPS5 comes with it."""
+    return {key: about for key, about in emulators.OPTIONAL.items() if key != "kytyps5" or managed_by()}
+
+
+def comes_with_addon(key):
+    if key not in optional():
+        return True
+    # AnyPS5 does not work on older Batocera: there KytyPS5 comes with it until the user chooses otherwise
+    return key == "kytyps5" and not anyps5_supported() and not CHOSEN.is_file()
+
+
 def how_to_install(key):
-    if key in emulators.OPTIONAL:
+    if key in optional():
         return f"Add it under Optional emulators in the {app_name()}, or choose another emulator."
-    if managed_by():
-        return f"Install PS5 on Batocera again in {managed_by()} while online."
     return f"Choose Update everything in the {app_name()} while online."
 
 
 def wanted_emulator(options, rom):
     """The emulator for this game: the one chosen for it in EmulationStation, else AnyPS5 once it is converted,
-    else the PS5 default (KytyPS5)."""
+    else the PS5 default (KytyPS5 when it is installed)."""
     wanted = options.get("emulator", "")
     chosen_for_game = emulators.read_game(BATOCERA_CONF, "ps5", options.get("rom", "")).get("emulator")
     if not chosen_for_game and (rom / "app.elf").is_file():
         return "anyps5"
+    key = emulators.ALIASES.get(wanted, wanted)
+    if not chosen_for_game and key in optional() and not installed(key):
+        # the default for all PS5 games is not there: any installed emulator that can open the game
+        return ""
     return wanted
 
 
@@ -1483,7 +1500,8 @@ def choose_emulator(wanted, rom):
             return key
     if rom.suffix.lower() == ".json":
         raise AddonError(f"{rom.name} is a data file, not a game.")
-    raise AddonError("This PS5 game is not converted. Press F1 and open the AnyPS5 converter.")
+    raise AddonError("This PS5 game is not converted. Press F1 and open the AnyPS5 converter to convert it, "
+                     "or to add an emulator that runs it as it is.")
 
 
 def use_x11(environment):
@@ -1655,7 +1673,7 @@ def launch_through_batocera(arguments):
 def set_default_emulator():
     tool = shutil.which("batocera-settings-set")
     for key in ("ps5.emulator", "ps5.core") if tool else ():
-        subprocess.run([tool, key, "kytyps5"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        subprocess.run([tool, key, "kytyps5" if installed("kytyps5") else "anyps5"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
 
 
 def run_for_batocera():
@@ -1858,8 +1876,10 @@ def make_links(links):
 
 def listed_emulators():
     """The emulators EmulationStation offers: those that are part of the add-on, and the optional ones installed."""
-    return [name for name in emulators.OPTIONS
-            if (installed(name) if name in emulators.OPTIONAL else name != "anyps5" or anyps5_supported())]
+    names = [name for name in emulators.OPTIONS
+             if (installed(name) if name in optional() else name != "anyps5" or anyps5_supported())]
+    # EmulationStation needs one
+    return names or ["kytyps5"]
 
 
 def write_es_files():
@@ -1910,7 +1930,7 @@ def install_newest(key, report):
 
 def ensure_kyty(attempts=1):
     """Installs KytyPS5 when there is none, as after SBUA's add-on, whose copy was used, is uninstalled."""
-    if installed("kytyps5"):
+    if installed("kytyps5") or not comes_with_addon("kytyps5"):
         return 0
     with open(HOME / ".ensure-kyty", "w") as handle:
         try:
@@ -1933,7 +1953,11 @@ def set_optional(wanted, report=None):
     """Installs the optional emulators in wanted and removes the others. Returns (lines, problems)."""
     report = report or Report()
     done, problems = [], []
-    for key in emulators.OPTIONAL:
+    CHOSEN.touch()
+    for key in optional():
+        if key == "kytyps5" and uses_sbua_kyty():
+            # SBUA's to install and remove
+            continue
         name = emulators.EMULATORS[key].name
         try:
             if key in wanted and not installed(key):
@@ -2527,11 +2551,11 @@ def setup_emulator(key, update=False, report=None, local=None, release=None):
 
 
 def setup_emulators(update=False, report=None, local=None, wanted=()):
-    """Installs KytyPS5 and the optional emulators in wanted, and updates those already there; one that fails does
+    """Installs what comes with the add-on and the optional emulators in wanted, and updates those already there; one that fails does
     not stop the others. Returns lines to show."""
     lines = []
     for key, emulator in emulators.EMULATORS.items():
-        if key in emulators.OPTIONAL and key not in wanted and not installed(key):
+        if not comes_with_addon(key) and key not in wanted and not installed(key):
             continue
         if key == "kytyps5" and uses_sbua_kyty():
             lines.append("KytyPS5: using the one SBUA installed; SBUA updates it")

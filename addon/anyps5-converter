@@ -847,15 +847,17 @@ def window_style():
 
 
 def optional_emulators():
-    """KytyPlus and SharpEmu, ticked when they are installed."""
-    keys = anyps5.emulators.OPTIONAL
+    """The emulators the user chooses, ticked when they are installed."""
+    keys = {key: about for key, about in anyps5.optional().items()
+            if key != "kytyps5" or not anyps5.uses_sbua_kyty()}
+    given = "AnyPS5" if "kytyps5" in anyps5.optional() else "KytyPS5 and AnyPS5"
     have = {key for key in keys if anyps5.installed(key)}
     rows = [value for key, about in keys.items()
             for value in ("TRUE" if key in have else "FALSE", f"{anyps5.emulators.EMULATORS[key].name}: {about}", key)]
     code, chosen = yad("--list", "--checklist", "--no-headers", "--width=720", "--height=300", "--separator=",
                        "--print-column=3", "--hide-column=3", "--column=:CHK", "--column=Emulator", "--column=Key",
                        "--no-markup", "--button=Cancel:1", "--button=OK:0",
-                       "--text=Tick the emulators you want besides KytyPS5 and AnyPS5.\n"
+                       f"--text=Tick the emulators you want besides {given}.\n"
                        "Unticking one removes it and its settings. Games and saves are kept.", *rows)
     wanted = {line for line in chosen.splitlines() if line in keys}
     if code != 0 or wanted == have:
@@ -916,7 +918,7 @@ ACTIONS = {
     "Show the last game log": show_log,
     "Check this computer": check,
     "Add PS5 artwork to my themes": artwork,
-    "Optional emulators (KytyPlus, SharpEmu)": optional_emulators,
+    "Optional emulators": optional_emulators,
     "Update everything": update,
     "Settings": settings,
 }
@@ -1155,7 +1157,7 @@ def main():
                  f"{anyps5.batocera_major()}. Play the game folder in KytyPS5, KytyPlus or SharpEmu instead.")
         return
     check_for_updates()
-    if not anyps5.installed("kytyps5"):
+    if not anyps5.installed("kytyps5") and anyps5.comes_with_addon("kytyps5"):
         # SBUA's copy was used and has been uninstalled: install our own, in the background
         subprocess.Popen([sys.executable, str(anyps5.HOME / "anyps5.py"), "ensure-kyty"], start_new_session=True,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

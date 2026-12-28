@@ -134,8 +134,10 @@ EMULATORS = {
         r"sharpemu-.*linux-x64\.tar\.gz", "fffdf8744670b7bf8477ee28af18c909a95fb4ac355a7784f6570ab59f70c070",
         "SharpEmu", "SharpEmu", (".zar", ".exfat", ".pkg"), ("user",)),
 }
-# installed only when asked for, and what the choice says about them; KytyPS5 always comes with the add-on
-OPTIONAL = {"kytyplus": "a KytyPS5 variant tuned for integrated graphics",
+# installed only when asked for, and what the choice says about them. KytyPS5 is optional only when the add-on was
+# installed from SBUA or BUA (see optional() in anyps5.py)
+OPTIONAL = {"kytyps5": "runs game folders without converting them",
+            "kytyplus": "a KytyPS5 variant tuned for integrated graphics",
             "sharpemu": "also opens .exfat and unencrypted .pkg games"}
 # what EmulationStation lists: our own types, then the ones of batocera-unofficial-addons' PS5 add-on
 ARCHIVES = (".zar", ".exfat", ".pkg")
@@ -281,9 +283,9 @@ def features_xml(names=tuple(OPTIONS)):
 
 
 def systems_xml(names=tuple(OPTIONS)):
-    cores = []
-    for name in (name for name in OPTIONS if name in names):
-        default = ' default="true"' if name == "kytyps5" else ""
+    cores, listed = [], [name for name in OPTIONS if name in names]
+    for name in listed:
+        default = ' default="true"' if name == ("kytyps5" if "kytyps5" in listed else listed[0]) else ""
         cores += [f'      <emulator name="{name}">', "        <cores>", f"          <core{default}>{name}</core>",
                   "        </cores>", "      </emulator>"]
     cores = "\n".join(cores)

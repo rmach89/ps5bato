@@ -268,9 +268,14 @@ Games run as root on Batocera, with no sandbox. Only run games you trust.
 everything**, its "Update available" note and the updates at boot are off. They are on when the add-on is installed
 with the command above. Running that command, or installing from the menu, switches between the two.
 
+From those menus only AnyPS5 is installed, and KytyPS5 is a choice under **Optional emulators** like the other two. Until
+an emulator is added, only converted games start. (On Batocera 42 and older, where AnyPS5 does not work, KytyPS5 is
+installed.) Emulators you already have are kept.
+
 **SBUA's own KytyPS5 add-on:** if it is installed first, this add-on uses its KytyPS5 instead of installing a second one.
 SBUA then updates it, and **Update everything** leaves it alone. If you uninstall it, this add-on installs its own copy
-the next time the converter opens or Batocera starts (this needs the internet). If this add-on already has its own
+the next time the converter opens or Batocera starts (this needs the internet), or, when it was itself installed from
+SBUA or BUA, offers it under **Optional emulators**. If this add-on already has its own
 copy, it keeps using that one, and SBUA's can be uninstalled.
 
 Saves are shared (`/userdata/saves/ps5/kyty`). In EmulationStation this add-on's PlayStation 5 system is used: if SBUA's

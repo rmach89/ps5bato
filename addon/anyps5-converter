@@ -746,7 +746,9 @@ def scraper_accounts():
                            for label, value in boxes.items()))
     for key, title in keys:
         secret = key in anyps5.scraper.SECRETS
-        fields.append(f"--field={title}{' (saved, leave empty to keep)' if secret and settings.get(key) else ''}"
+        note = (" (from Batocera)" if settings.from_batocera(key)
+                else " (saved, leave empty to keep)" if secret and settings.get(key) else "")
+        fields.append(f"--field={title}{note}"
                       + (":H" if secret else ""))
         values.append("" if secret else settings.get(key))
     # short lines, so the window fits on the screen

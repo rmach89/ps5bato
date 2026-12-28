@@ -247,7 +247,9 @@ back. Templates use Skraper's mix format; add your own as a folder with a `templ
 
 Logins are kept in `/userdata/system/add-ons/ps5/scraper.conf`, which only root can read, and are sent only to the site
 they belong to. The one exception: without a developer ID of your own, your ScreenScraper user name and password go to
-ScreenScraper through the add-on's relay (`relay/`), which adds its developer ID and does not store them. Your ScreenScraper and IGDB logins from EmulationStation are used when they are there.
+ScreenScraper through the add-on's relay (`relay/`), which adds its developer ID and does not store them. Your ScreenScraper and IGDB logins from Batocera's own scraper settings are found and
+used by themselves; one entered in the converter comes first. If ScreenScraper refuses your login, or its daily limit is
+used up, the add-on carries on without it.
 
 SteamGridDB is not sorted by console, so it is matched by the game's name alone; its covers, wide backgrounds and
 logos are made by its community. Details and pictures from RAWG come from [rawg.io](https://rawg.io).

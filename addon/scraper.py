@@ -94,7 +94,7 @@ class SiteError(Exception):
 
 class Settings:
     def __init__(self, path, es_settings=None):
-        self.path, self.values = Path(path), {}
+        self.path, self.values, self.batocera = Path(path), {}, {}
         if es_settings and Path(es_settings).is_file():
             # logins already saved in EmulationStation's own scraper settings
             names = {"ScreenScraperUser": "SS_USER", "ScreenScraperPass": "SS_PASSWORD",
@@ -102,7 +102,7 @@ class Settings:
             try:
                 for item in ET.parse(es_settings).getroot().iter("string"):
                     if item.get("name") in names and item.get("value"):
-                        self.values[names[item.get("name")]] = item.get("value")
+                        self.batocera[names[item.get("name")]] = item.get("value")
             except ET.ParseError:
                 pass
         self.saved = {}
@@ -111,14 +111,28 @@ class Settings:
                 key, separator, value = line.partition("=")
                 if separator and not line.startswith("#"):
                     self.saved[key.strip()] = value.strip()
-        self.values.update({key: value for key, value in self.saved.items() if value})
+        self.combine()
+
+    def combine(self):
+        """A login entered in the converter comes first, then the one saved in Batocera. A user name and its
+        password always come from the same place."""
+        self.values = {key: value for key, value in self.saved.items() if value}
+        for pair in (("SS_USER", "SS_PASSWORD"), ("IGDB_ID", "IGDB_SECRET")):
+            if all(self.batocera.get(key) for key in pair) and not all(self.values.get(key) for key in pair):
+                self.values.update({key: self.batocera[key] for key in pair})
+
+    def from_batocera(self, key):
+        return bool(self.batocera.get(key)) and self.values.get(key) == self.batocera[key] and not self.saved.get(key)
 
     def get(self, key, default=""):
         return self.values.get(key, default)
 
     def save(self, changes):
-        self.saved.update({key: value.strip().replace("\n", "") for key, value in changes.items()})
-        self.values.update(self.saved)
+        # Batocera's own login is shown in the window, but not copied: a change made in Batocera is then followed
+        copied = {key for key in changes if self.from_batocera(key) and changes[key].strip() == self.batocera[key]}
+        self.saved.update({key: "" if key in copied else value.strip().replace("\n", "")
+                           for key, value in changes.items()})
+        self.combine()
         temporary = self.path.with_suffix(".new")
         with open(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as file:
             file.writelines(f"{key}={value}\n" for key, value in sorted(self.saved.items()))
@@ -195,10 +209,12 @@ def fetch(url, data=None, headers=None, limit=20 * 1024 * 1024, timeout=30):
         with urllib.request.urlopen(request, timeout=timeout) as response:
             body = response.read(limit + 1)
     except urllib.error.HTTPError as error:
-        raise SiteError({401: "the login was refused", 403: "the login was refused", 404: "not found",
+        problem = SiteError({401: "the login was refused", 403: "the login was refused", 404: "not found",
                          423: "the site is closed for maintenance", 429: "too many requests, try again later",
                          430: "today's limit is used up", 431: "today's limit is used up"}
-                        .get(error.code, f"the site answered with error {error.code}")) from None
+                            .get(error.code, f"the site answered with error {error.code}"))
+        problem.code = error.code
+        raise problem from None
     except (OSError, ValueError):
         raise SiteError("the site could not be reached") from None
     if len(body) > limit:
@@ -235,6 +251,7 @@ def share(value, highest):
 class ScreenScraper:
     def __init__(self, settings, report, folder):
         self.settings = settings
+        self.own_login = bool(settings.get("SS_USER") and settings.get("SS_PASSWORD"))
 
     def by_region(self, items, key="region", wanted=("wor", "us", "ss", "eu", "uk", "jp")):
         items = [item for item in items or [] if isinstance(item, dict)]
@@ -244,18 +261,27 @@ class ScreenScraper:
     def find(self, title):
         s = self.settings
         asked = {"output": "json", "systemeid": SCREENSCRAPER_PS5, "recherche": words_to_search(title)}
-        if s.get("SS_USER") and s.get("SS_PASSWORD"):
-            asked.update(ssid=s.get("SS_USER"), sspassword=s.get("SS_PASSWORD"))  # the person's own daily limit
-        if s.get("SS_DEVID") and s.get("SS_DEVPASSWORD"):
-            answer = fetch_json("https://api.screenscraper.fr/api2/jeuRecherche.php?" + query(
-                devid=s.get("SS_DEVID"), devpassword=s.get("SS_DEVPASSWORD"), softname="ps5bato", **asked))
-        else:
-            # the add-on's developer ID, which the relay adds; picture links come back through the relay too
-            answer = fetch_json(RELAY.rstrip("/") + "/ps5/screenscraper/jeuRecherche.php?" + query(**asked),
-                                headers=SS_MARK)
+        # the person's own account, with its own daily limit
+        login = {"ssid": s.get("SS_USER"), "sspassword": s.get("SS_PASSWORD")} if self.own_login else {}
+        try:
+            answer = self.ask({**asked, **login})
+        except SiteError as error:
+            if not login or getattr(error, "code", None) not in (401, 403, 430, 431):
+                raise
+            # it was refused or its limit is used up: go on with the add-on's
+            self.own_login = False
+            answer = self.ask(asked)
         time.sleep(1)
         games = [g for g in (answer.get("response") or {}).get("jeux") or [] if isinstance(g, dict) and g.get("noms")]
         return best(title, [([n.get("text", "") for n in g["noms"]], self.read(g)) for g in games])
+
+    def ask(self, asked):
+        s = self.settings
+        if s.get("SS_DEVID") and s.get("SS_DEVPASSWORD"):
+            return fetch_json("https://api.screenscraper.fr/api2/jeuRecherche.php?" + query(
+                devid=s.get("SS_DEVID"), devpassword=s.get("SS_DEVPASSWORD"), softname="ps5bato", **asked))
+        # the add-on's developer ID, which the relay adds; picture links come back through the relay too
+        return fetch_json(RELAY.rstrip("/") + "/ps5/screenscraper/jeuRecherche.php?" + query(**asked), headers=SS_MARK)
 
     def read(self, game):
         def text(value):

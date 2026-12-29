@@ -451,6 +451,9 @@ export default {
     if (request.method === "GET" && url.pathname === "/xbox-cloud-gaming/ready") {
       return answer({ready: Boolean(env.GITHUB_TOKEN)});
     }
+    if (request.method === "GET" && url.pathname === "/omakasera/ready") {
+      return answer({ready: Boolean(env.GITHUB_TOKEN)});
+    }
     if (request.method !== "POST") {
       return new Response("PS5 on Batocera log relay. The AnyPS5 converter sends logs here.\n");
     }
@@ -469,9 +472,11 @@ export default {
                 ? {repository: env.GFN_REPOSITORY || "rmach89/gfn-bato-hipp", from: "GeForce NOW for Batocera", key: "gfn:"}
                 : request.headers.get("X-Xbox-Cloud-Gaming") === "log-1"
                   ? {repository: env.XCLOUD_REPOSITORY || "rmach89/xcloud-batocera-hippos", from: "Xbox Cloud Gaming for Batocera", key: "xcloud:"}
-                  : null;
+                  : request.headers.get("X-Omakasera") === "log-1"
+                    ? {repository: env.OMAKASERA_REPOSITORY || "rmach89/Omakasera", from: "Omakasera", key: "omakasera:"}
+                    : null;
     if (!app) {
-      return answer({error: "This address only takes logs from the AnyPS5 converter, Switch 2 Manager, Xenia Manager, TPak2Game, Amazon Luna, GeForce NOW and Xbox Cloud Gaming."}, 403);
+      return answer({error: "This address only takes logs from the AnyPS5 converter, Switch 2 Manager, Xenia Manager, TPak2Game, Amazon Luna, GeForce NOW, Xbox Cloud Gaming and Omakasera."}, 403);
     }
     if (!env.GITHUB_TOKEN || !app.repository) {
       return answer({error: "The relay is not set up yet."}, 503);

@@ -40,6 +40,9 @@ GitHub key is kept by Cloudflare as a secret and is never in the app or in this 
     `rmach89/xcloud-batocera-hippos`. Edit the token from step 1: add that repository to the selected ones, so it has
     *Issues*, *Read and write* there too. `XCLOUD_REPOSITORY` (type *Text*) sends them somewhere else. The app asks
     `/xbox-cloud-gaming/ready` first, and has its own limit of 5 logs a day per computer.
+11. **Omakasera's reports** (Help > Send to the developer) go to `rmach89/Omakasera`. Edit the token from step 1: add that
+   repository to the selected ones, so it has *Issues*, *Read and write* there too. `OMAKASERA_REPOSITORY` (type *Text*)
+   sends them somewhere else.
 
 Opening the address in a browser shows one line of text: that is how to tell it is running. It only takes logs
 from the converter.

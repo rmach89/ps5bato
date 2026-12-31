@@ -13,7 +13,7 @@ GitHub key is kept by Cloudflare as a secret and is never in the app or in this 
    name it `ps5bato-log-relay`, Deploy. Then Edit code, replace everything with `worker.js` from this folder, Deploy.
 3. **Its settings.** In the Worker: Settings > Variables and Secrets > Add:
    - `GITHUB_TOKEN`, type *Secret*, the token from step 1
-   - `REPOSITORY`, type *Text*, `rmach89/ps5bato`
+   - `REPOSITORY`, type *Text*, optional: where the converter's logs go, `rmach89/ps5bato` when not set
 4. **A limit of 5 logs a day per computer** (recommended). Storage & Databases > KV > Create a namespace called
    `LIMITS`. In the Worker: Settings > Bindings > Add > KV namespace, variable name `LIMITS`, that namespace.
 5. Copy the Worker's address (`https://ps5bato-log-relay.<your name>.workers.dev`) and put it in `LOG_RELAY` in
@@ -47,6 +47,13 @@ GitHub key is kept by Cloudflare as a secret and is never in the app or in this 
 12. **Omakasera's reports** (Help > Send to the developer) go to `rmach89/Omakasera`. Edit the token from step 1: add that
     repository to the selected ones, so it has *Issues*, *Read and write* there too. `OMAKASERA_REPOSITORY` (type *Text*)
     sends them somewhere else.
+13. **Switch for Batocera's logs** (Switch Manager > Send to the developer) go to `rmach89/switch_bua`. Edit the token from
+    step 1: add that repository to the selected ones, so it has *Issues*, *Read and write* there too. `SWITCH_REPOSITORY`
+    (type *Text*) sends them somewhere else. The app asks `/switch/ready` first, and has its own limit of 5 logs a day per
+    computer.
+
+**Changing `worker.js`:** start from the newest copy in this repository, keep every app in it, and commit it here whenever
+a new one is deployed. The copy here and the one running in Cloudflare should always be the same.
 
 Opening the address in a browser shows one line of text: that is how to tell it is running. It only takes logs
 from the converter.

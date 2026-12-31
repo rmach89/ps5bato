@@ -8,6 +8,9 @@
 // and, the same way, the artwork of Switch 2 for Batocera (github.com/rmach89/Switch-2-for-Batocera):
 //   GET /switch2/artwork/list, GET /switch2/artwork/file/<path>   (pictures and MP4 videos)
 // and takes Switch 2 for Batocera's logs too (POST / with X-Switch2-Batocera: log-1), as issues on its repository,
+//   GET /switch2/ready says whether it takes them,
+// and Switch for Batocera's (POST / with X-Switch-Batocera: log-1), as issues on github.com/rmach89/switch_bua;
+//   GET /switch/ready says whether it takes them,
 // and Xenia Manager's (POST / with X-Xenia-Manager: log-1), as issues on github.com/rmach89/xenia-manager-es;
 //   GET /xenia-manager/ready says whether it takes them,
 // and TPak2Game's (POST / with X-Transfer-Pak: log-1), as issues on its repository,
@@ -43,11 +46,13 @@
 // Settings (Workers > this worker > Settings > Variables and Secrets):
 //   GITHUB_TOKEN        secret: a fine-grained token with Issues "Read and write" on the repository, and
 //                       Contents "Read-only" on the artwork repository
-//   REPOSITORY          text: owner/name, for example rmach89/ps5bato
+//   REPOSITORY          text, optional: where the AnyPS5 converter's logs go, rmach89/ps5bato when not set
 //   ARTWORK_REPOSITORY  text, optional: the artwork repository, rmach89/ps5bato-artwork when not set
 //   SWITCH2_ARTWORK_REPOSITORY  text, optional: Switch 2 artwork, rmach89/switch2artwork when not set
 //                       (give GITHUB_TOKEN Contents "Read-only" on it too)
 //   SWITCH2_REPOSITORY  text, optional: where Switch 2 logs go, rmach89/Switch-2-for-Batocera when not set
+//                       (give GITHUB_TOKEN Issues "Read and write" on it too)
+//   SWITCH_REPOSITORY   text, optional: where Switch for Batocera's logs go, rmach89/switch_bua when not set
 //                       (give GITHUB_TOKEN Issues "Read and write" on it too)
 //   XENIA_REPOSITORY    text, optional: where Xenia Manager's logs go, rmach89/xenia-manager-es when not set
 //                       (give GITHUB_TOKEN Issues "Read and write" on it too)
@@ -447,6 +452,12 @@ export default {
     if (art) {
       return artwork(request, env, url, context, art);
     }
+    if (request.method === "GET" && url.pathname === "/switch2/ready") {
+      return answer({ready: Boolean(env.GITHUB_TOKEN)});
+    }
+    if (request.method === "GET" && url.pathname === "/switch/ready") {
+      return answer({ready: Boolean(env.GITHUB_TOKEN)});
+    }
     if (request.method === "GET" && url.pathname === "/xenia-manager/ready") {
       return answer({ready: Boolean(env.GITHUB_TOKEN)});
     }
@@ -469,10 +480,12 @@ export default {
       return new Response("PS5 on Batocera log relay. The AnyPS5 converter sends logs here.\n");
     }
     // which app sent the log decides where it goes
-    const app = request.headers.get("X-Switch2-Batocera") === "log-1"
+    const app = request.headers.get("X-Switch-Batocera") === "log-1"
+      ? {repository: env.SWITCH_REPOSITORY || "rmach89/switch_bua", from: "Switch Manager", key: "switch:"}
+      : request.headers.get("X-Switch2-Batocera") === "log-1"
       ? {repository: env.SWITCH2_REPOSITORY || "rmach89/Switch-2-for-Batocera", from: "Switch 2 Manager", key: "switch2:"}
       : request.headers.get("X-PS5-Batocera") === "log-1"
-        ? {repository: env.REPOSITORY, from: "the AnyPS5 converter", key: ""}
+        ? {repository: env.REPOSITORY || "rmach89/ps5bato", from: "the AnyPS5 converter", key: ""}
         : request.headers.get("X-Xenia-Manager") === "log-1"
           ? {repository: env.XENIA_REPOSITORY || "rmach89/xenia-manager-es", from: "Xenia Manager", key: "xenia:"}
           : request.headers.get("X-Transfer-Pak") === "log-1"
@@ -489,7 +502,7 @@ export default {
                       ? {repository: env.OMAKASERA_REPOSITORY || "rmach89/Omakasera", from: "Omakasera", key: "omakasera:"}
                       : null;
     if (!app) {
-      return answer({error: "This address only takes logs from the AnyPS5 converter, Switch 2 Manager, Xenia Manager, TPak2Game, Amazon Luna, GeForce NOW, Xbox Cloud Gaming, 8BitBato and Omakasera."}, 403);
+      return answer({error: "This address only takes logs from the AnyPS5 converter, Switch Manager, Switch 2 Manager, Xenia Manager, TPak2Game, Amazon Luna, GeForce NOW, Xbox Cloud Gaming, 8BitBato and Omakasera."}, 403);
     }
     if (!env.GITHUB_TOKEN || !app.repository) {
       return answer({error: "The relay is not set up yet."}, 503);

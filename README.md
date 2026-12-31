@@ -22,9 +22,8 @@ else: KytyPS5, the optional emulators, the PlayStation 5 system and the artwork 
 convert choices are hidden. After moving to Batocera 43 or newer, **Update everything** (or an update from SBUA or BUA)
 adds AnyPS5.
 
-**About `/dev/udmabuf`:** Batocera's releases do not include it, and this add-on cannot add it: it is part of the
-Linux kernel, so Batocera has to turn it on in its own kernel (`CONFIG_UDMABUF`). In December 2026 it is turned on in
-Batocera's development code, so it should come with a later Batocera update. Without it, AnyPS5 on AMD and Intel
+**About `/dev/udmabuf`:** it is part of the Linux kernel, so this add-on cannot add it. Batocera 44 does not have it;
+Batocera 45 butterfly does. Without it, AnyPS5 on AMD and Intel
 graphics copies memory instead of sharing it, which is slower and can make some games draw wrongly. NVIDIA's own
 driver does not use it, and KytyPS5, KytyPlus and SharpEmu do not need it.
 

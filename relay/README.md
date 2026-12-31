@@ -44,11 +44,17 @@ GitHub key is kept by Cloudflare as a secret and is never in the app or in this 
     that repository to the selected ones, so it has *Issues*, *Read and write* there too. `EIGHTBITBATO_REPOSITORY`
     (type *Text*) sends them somewhere else. The app asks `/8bitbato/ready` first, and has its own limit of 5 reports a
     day per computer.
+12. **Omakasera's reports** (Help > Send to the developer) go to `rmach89/Omakasera`. Edit the token from step 1: add that
+    repository to the selected ones, so it has *Issues*, *Read and write* there too. `OMAKASERA_REPOSITORY` (type *Text*)
+    sends them somewhere else. The app asks `/omakasera/ready` first, and has its own limit of 5 reports a day per
+    computer.
 
 Opening the address in a browser shows one line of text: that is how to tell it is running. It only takes logs
 from the converter.
 
 The same relay takes the logs of Switch 2 for Batocera (issues on `rmach89/Switch-2-for-Batocera`) and Xenia Manager
 (issues on `rmach89/xenia-manager-es`). Add those repositories to the token in step 1, with the same *Issues* permission.
+
+`node --test relay/worker.test.mjs` checks where each app's reports go, without sending anything.
 
 If the token is ever leaked, delete it on GitHub and make a new one (step 1 and 3); the app does not change.

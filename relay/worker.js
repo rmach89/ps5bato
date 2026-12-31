@@ -20,6 +20,8 @@
 // and Xbox Cloud Gaming for Batocera's (POST / with X-Xbox-Cloud-Gaming: log-1), as issues on
 // github.com/rmach89/xcloud-batocera-hippos;
 //   GET /xbox-cloud-gaming/ready says whether it takes them,
+// and 8BitBato's (POST / with X-8BitBato: log-1), as issues on github.com/rmach89/8BitBato;
+//   GET /8bitbato/ready says whether it takes them,
 // and asks ScreenScraper for Switch 2 for Batocera with the add-on's developer login, which stays here:
 //   GET /switch2/screenscraper/<page>?<ScreenScraper's own query, without devid, devpassword or softname>
 // and the same for the AnyPS5 converter at /ps5/screenscraper/<page> (with X-PS5-Batocera: screenscraper-1),
@@ -54,6 +56,8 @@
 //   GFN_REPOSITORY      text, optional: where GeForce NOW's logs go, rmach89/gfn-bato-hipp when not set
 //                       (give GITHUB_TOKEN Issues "Read and write" on it too)
 //   XCLOUD_REPOSITORY   text, optional: where Xbox Cloud Gaming's logs go, rmach89/xcloud-batocera-hippos when not set
+//                       (give GITHUB_TOKEN Issues "Read and write" on it too)
+//   EIGHTBITBATO_REPOSITORY  text, optional: where 8BitBato's reports go, rmach89/8BitBato when not set
 //                       (give GITHUB_TOKEN Issues "Read and write" on it too)
 //   SS_DEVID            secret, optional: ScreenScraper developer ID (without it, /switch2/screenscraper/ is off)
 //   SS_DEVPASSWORD      secret: ScreenScraper developer password
@@ -451,6 +455,9 @@ export default {
     if (request.method === "GET" && url.pathname === "/xbox-cloud-gaming/ready") {
       return answer({ready: Boolean(env.GITHUB_TOKEN)});
     }
+    if (request.method === "GET" && url.pathname === "/8bitbato/ready") {
+      return answer({ready: Boolean(env.GITHUB_TOKEN)});
+    }
     if (request.method !== "POST") {
       return new Response("PS5 on Batocera log relay. The AnyPS5 converter sends logs here.\n");
     }
@@ -469,9 +476,11 @@ export default {
                 ? {repository: env.GFN_REPOSITORY || "rmach89/gfn-bato-hipp", from: "GeForce NOW for Batocera", key: "gfn:"}
                 : request.headers.get("X-Xbox-Cloud-Gaming") === "log-1"
                   ? {repository: env.XCLOUD_REPOSITORY || "rmach89/xcloud-batocera-hippos", from: "Xbox Cloud Gaming for Batocera", key: "xcloud:"}
-                  : null;
+                  : request.headers.get("X-8BitBato") === "log-1"
+                    ? {repository: env.EIGHTBITBATO_REPOSITORY || "rmach89/8BitBato", from: "8BitBato", key: "8bitbato:"}
+                    : null;
     if (!app) {
-      return answer({error: "This address only takes logs from the AnyPS5 converter, Switch 2 Manager, Xenia Manager, TPak2Game, Amazon Luna, GeForce NOW and Xbox Cloud Gaming."}, 403);
+      return answer({error: "This address only takes logs from the AnyPS5 converter, Switch 2 Manager, Xenia Manager, TPak2Game, Amazon Luna, GeForce NOW, Xbox Cloud Gaming and 8BitBato."}, 403);
     }
     if (!env.GITHUB_TOKEN || !app.repository) {
       return answer({error: "The relay is not set up yet."}, 503);

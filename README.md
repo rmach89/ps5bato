@@ -58,8 +58,8 @@ Press F1, then Applications > batocera.linux > AnyPS5 converter. Its menu:
 | Convert games again | For games converted with an older AnyPS5 |
 | Add updates and DLC to AnyPS5 games | See *Game updates and DLC* |
 | Add updates and DLC to emulator games | The same, for KytyPS5, KytyPlus and SharpEmu |
-| Unpack PKG games | Unpacks fake game packages in `/userdata/roms/ps5` (see *Fake PKG packages*) |
-| Unpack PKG updates and DLC | The same, for the update and DLC folders |
+| Unpack game files | Unpacks exFAT images and fake packages in `/userdata/roms/ps5` (see *exFAT images and fake packages*) |
+| Unpack updates and DLC | The same, for the update and DLC folders |
 | Get artwork and details for my games | Pictures, descriptions and dates (see below) |
 | Show the last game log | The newest game log, and **Send to the developer** |
 | Check this computer | What the PC has and lacks for PS5 games |
@@ -155,20 +155,24 @@ it found for your games, by their ID, and you tick what to add.
   KytyPlus get it when a game starts. For AnyPS5 games, the DLC is listed in the game's `anyps5-entitlements.ini`.
   AnyPS5 only checks that a DLC is owned, so DLC that adds new content may not work there.
 
-Fake packages (`.pkg` or `.fpkg`) can be unpacked first with **Unpack PKG updates and DLC** (see *Fake PKG packages*).
+exFAT images and fake packages can be unpacked first with **Unpack updates and DLC** (see *exFAT images and fake packages*).
 
-## Fake PKG packages
+## exFAT images and fake packages
 
-Fake packages (fPKG) can be unpacked, so every emulator can use them:
+A game kept as an exFAT disk image (`.exfat`) or a fake package (fPKG, `.pkg` or `.fpkg`) is unpacked into a normal game folder
+that every emulator can use:
 
-- **Games:** put the `.pkg` or `.fpkg` in `/userdata/roms/ps5` and choose **Unpack PKG games**. Each one is unpacked there into
-  a game folder named `Title [ID].ps5` and added to the game list. Afterwards you can delete the packages, or keep
-  them hidden in the list.
+- **Games:** put the file in `/userdata/roms/ps5` and choose **Unpack game files**. Each one is unpacked there into
+  a game folder named `Title [ID].ps5` and added to the game list. Afterwards you can delete the file, or keep it hidden
+  in the list.
 - **Updates and DLC:** put them in `/userdata/updates_dlc/ps5-content/update` or `.../dlc` and choose
-  **Unpack PKG updates and DLC**. Each one is unpacked into a folder beside it; then add them as above.
+  **Unpack updates and DLC**. Each one is unpacked into a folder beside it; then add them as above.
 
-Retail packages from the PlayStation Store or a disc are encrypted with the console's keys and cannot be unpacked.
-Unpacking needs free space for everything in the package. The extractor, `ps5-pkg-extract`, uses SharpEmu's package
+The game in an exFAT image has to be decrypted already. Retail packages from the PlayStation Store or a disc are encrypted
+with the console's keys and cannot be unpacked. Unpacking needs free space for everything in the file. Compressed images
+have to be decompressed first.
+
+exFAT images are read by the add-on itself (`addon/exfat.py`), without mounting them or changing anything in them. For packages, the extractor, `ps5-pkg-extract`, uses SharpEmu's package
 reader (GPL-2.0-or-later); its source is in `tools/pkg-extract`, GitHub builds it, and the add-on downloads it,
 checked against GitHub's checksum, the first time it is needed.
 

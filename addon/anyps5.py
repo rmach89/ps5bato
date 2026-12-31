@@ -43,6 +43,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import emulators  # noqa: E402
 import content  # noqa: E402
+import exfat  # noqa: E402
 import kyty_settings  # noqa: E402
 import mix  # noqa: E402
 import power  # noqa: E402
@@ -737,16 +738,60 @@ def package_kind(path):
     return "ps5" if magic == PS5_PKG else "ps4" if magic == PS4_PKG else None
 
 
-PKG_SUFFIXES = (".pkg", ".fpkg")
+PKG_SUFFIXES = (".pkg", ".fpkg", ".exfat")
+
+
+def is_image(path):
+    return path.suffix.lower() == ".exfat"
+
+
+def image_folder(image):
+    """The game, update or DLC folder in an exFAT image."""
+    found = image.find(lambda folder: image.child(folder, "sce_sys", "param.json") or image.child(folder, "eboot.bin"))
+    if not found:
+        raise AddonError("There is no PS5 game, update or DLC in this image: no sce_sys/param.json and no eboot.bin.")
+    if len(found) > 1:
+        raise AddonError("There is more than one game in this image: " + ", ".join(folder.name for folder in found))
+    return found[0]
+
+
+def image_info(path):
+    """What an exFAT image holds, in the words package_info uses for packages."""
+    try:
+        with exfat.Image(path) as image:
+            folder = image_folder(image)
+            param = image.child(folder, "sce_sys", "param.json")
+            try:
+                data = json.loads(b"".join(image.chunks(param)).decode("utf-8-sig")) if param else {}
+            except ValueError:
+                data = {}
+            data = data if isinstance(data, dict) else {}
+            return {"game": image.child(folder, "eboot.bin") is not None, "titleId": str(data.get("titleId") or ""),
+                    "title": content.title_of(data, folder.name or path.stem),
+                    "size": sum(entry.length for _, entry in image.walk(folder) if not entry.folder)}
+    except (exfat.ImageError, OSError) as error:
+        raise AddonError(f"The image could not be read: {error}.") from error
+
+
+def unpack_image(path, work, size, report):
+    def progress(done):
+        report.check()
+        report.percent(100 * done / max(size, 1))
+
+    try:
+        with exfat.Image(path) as image:
+            image.extract(image_folder(image), work, progress)
+    except (exfat.ImageError, OSError) as error:
+        raise AddonError(f"The image could not be unpacked: {error}.") from error
 
 
 def game_packages():
-    """The .pkg and .fpkg files in /userdata/roms/ps5."""
+    """The packages and exFAT images in /userdata/roms/ps5."""
     return sorted(p for p in ROMS.iterdir() if p.suffix.lower() in PKG_SUFFIXES and p.is_file()) if ROMS.is_dir() else []
 
 
 def content_packages():
-    """The .pkg files in the update and DLC folders, with where each one is unpacked."""
+    """The packages and exFAT images in the update and DLC folders, with where each one is unpacked."""
     found = []
     for top in (content.UPDATES, content.DLC):
         for path in sorted(top.rglob("*")) if top.is_dir() else []:
@@ -756,6 +801,8 @@ def content_packages():
 
 
 def package_info(tool, path):
+    if is_image(path):
+        return image_info(path)
     if package_kind(path) == "ps4":
         raise AddonError("This is a PS4 package, not a PS5 one.")
     if package_kind(path) != "ps5":
@@ -781,6 +828,14 @@ def unpack(tool, path, target, size, report):
         raise AddonError(f"Not enough free space: it needs {size / 1e9:.1f} GB and only {free / 1e9:.1f} GB is free.")
     work = target.with_name(f".{target.name}.unpacking")
     shutil.rmtree(work, ignore_errors=True)
+    if is_image(path):
+        try:
+            unpack_image(path, work, size, report)
+            os.replace(work, target)
+        except BaseException:
+            shutil.rmtree(work, ignore_errors=True)
+            raise
+        return
     LOGS.mkdir(parents=True, exist_ok=True)
     process = subprocess.Popen([str(tool), "extract", str(path), str(work)], stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, text=True, errors="replace",
@@ -807,10 +862,11 @@ def unpack(tool, path, target, size, report):
 
 
 def unpack_games(packages, report=None):
-    """Unpacks game packages from /userdata/roms/ps5 into game folders beside them.
+    """Unpacks game packages and exFAT images from /userdata/roms/ps5 into game folders beside them.
     Returns ([(package, game folder, title)], problems)."""
     report = report or Report()
-    tool = pkg_tool(report)
+    # exFAT images need no extractor
+    tool = None if all(is_image(path) for path in packages) else pkg_tool(report)
     done, problems = [], []
     for path in packages:
         try:
@@ -836,9 +892,10 @@ def unpack_games(packages, report=None):
 
 
 def unpack_content(packages, report=None):
-    """Unpacks update and DLC packages into folders beside them. Returns (lines, problems)."""
+    """Unpacks update and DLC packages and exFAT images into folders beside them. Returns (lines, problems)."""
     report = report or Report()
-    tool = pkg_tool(report)
+    # exFAT images need no extractor
+    tool = None if all(is_image(path) for path in packages) else pkg_tool(report)
     done, problems = [], []
     for path in packages:
         target = path.with_suffix("")
@@ -847,7 +904,7 @@ def unpack_content(packages, report=None):
                 raise AddonError("already unpacked")
             report.message(f"Looking at {path.name}")
             info = package_info(tool, path)
-            if info.get("game"):
+            if info.get("game") and not is_image(path):
                 raise AddonError(f"This is a game, not an update or DLC: put it in {ROMS}.")
             if not info.get("readable", True):
                 raise AddonError(encrypted_message(info))

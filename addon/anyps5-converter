@@ -796,27 +796,35 @@ def show_log():
         send_log()
 
 
+# what a report is about: a problem, or how a test went. The words go in front of the title
+REPORT_KINDS = {"Something is wrong": "", "I tested this: it works": "Test (works): ",
+                "I tested this: it's not right": "Test (not right): "}
+
+
 def send_log():
     """Our own window for sending the logs to the developer, as an issue on the repository."""
     if not anyps5.log_relay().startswith("https://"):
         show("Not set up yet", "Sending logs is not set up yet in this version.")
         return
-    code, answer = yad("--form", "--width=720", "--height=460", "--separator=\t",
+    code, answer = yad("--form", "--width=720", "--height=500", "--separator=\t",
                        "--text=<b>Send your logs to the developer</b>\n\n"
                        "<b>A game that does not run in AnyPS5 cannot be fixed here.</b> That is up to AnyPS5 itself\n"
                        "(github.com/boykopovar/AnyPS5). Send a log for problems with this add-on: installing,\n"
                        "converting, starting games, artwork or the menus.\n\n"
                        "Tell what happened, and which game. The title is a few words,\n"
-                       "for example: Converting Saros stops at 40%.",
+                       "for example: Converting Saros stops at 40%.\n"
+                       "Tested something? Pick how it went: hearing that it works helps too.",
+                       "--field=What is it about?:CB", "!".join(REPORT_KINDS),
                        "--field=Title", "",
                        "--field=What happened:TXT", "", "--button=Cancel:1", "--button=Next:0")
     if code != 0:
         return
-    summary, _, what = answer.partition("\t")
+    kind, summary, what = (answer.split("\t", 2) + ["", ""])[:3]
     what = what.rstrip("\t").replace("\\n", "\n")
     if not summary.strip():
         show("Nothing was sent", "Give the log a short title.")
         return
+    summary = REPORT_KINDS.get(kind, "") + summary.strip()
     report = anyps5.log_report()
     preview = [f"Title: {summary.strip()}", "", "What happened:", anyps5.hide_private(what.strip()), "",
                "This computer:", report["system"]]

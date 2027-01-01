@@ -27,6 +27,8 @@
 //   GET /8bitbato/ready says whether it takes them,
 // and Omakasera's (POST / with X-Omakasera: log-1), as issues on github.com/rmach89/Omakasera;
 //   GET /omakasera/ready says whether it takes them,
+// and hands out Omakasera's splash videos, from the private repository rmach89/batosplash (with X-Omakasera: artwork-1):
+//   GET /omakasera/splash/list, GET /omakasera/splash/file/<name>
 // and asks ScreenScraper for Switch 2 for Batocera with the add-on's developer login, which stays here:
 //   GET /switch2/screenscraper/<page>?<ScreenScraper's own query, without devid, devpassword or softname>
 // and the same for the AnyPS5 converter at /ps5/screenscraper/<page> (with X-PS5-Batocera: screenscraper-1),
@@ -68,6 +70,8 @@
 //                       (give GITHUB_TOKEN Issues "Read and write" on it too)
 //   OMAKASERA_REPOSITORY  text, optional: where Omakasera's reports go, rmach89/Omakasera when not set
 //                       (give GITHUB_TOKEN Issues "Read and write" on it too)
+//   SPLASH_REPOSITORY   text, optional: Omakasera's splash videos, rmach89/batosplash when not set
+//                       (give GITHUB_TOKEN Contents "Read-only" on it too)
 //   SS_DEVID            secret, optional: ScreenScraper developer ID (without it, /switch2/screenscraper/ is off)
 //   SS_DEVPASSWORD      secret: ScreenScraper developer password
 //   SS_SOFTNAME         text, optional: the software name sent to ScreenScraper, switch2bato when not set
@@ -107,6 +111,10 @@ const COLLECTIONS = {
   switch2: {prefix: "/switch2/artwork/", header: "X-Switch2-Batocera", who: "Switch 2 for Batocera",
             pattern: /^[A-Za-z0-9 _.,'&!()+-]+\/[A-Za-z0-9_.-]+\.(png|jpe?g|webp|mp4)$/i,
             repository: env => env.SWITCH2_ARTWORK_REPOSITORY || "rmach89/switch2artwork"},
+  // Omakasera's splash videos, all in the top folder. They're up to 76 MB, so each goes straight through instead of into
+  // the cache, and the list says how big each one is and its SHA, for the app to check
+  splash: {prefix: "/omakasera/splash/", header: "X-Omakasera", who: "Omakasera", pattern: /^[^\/\\.][^\/\\]*\.mp4$/i, videos: true,
+           repository: env => env.SPLASH_REPOSITORY || "rmach89/batosplash"},
 };
 
 function collection(pathname) {
@@ -136,14 +144,15 @@ async function artwork(request, env, url, context, art) {
     if (!list) {
       const reply = await github(env, repository, "git/trees/main?recursive=1");
       if (reply.status === 404 || reply.status === 409) {
-        list = answer({files: [], version: "empty"});  // no artwork yet
+        list = answer({files: [], version: "empty", ...(art.videos ? {items: []} : {})});  // no artwork yet
       } else if (!reply.ok) {
         return answer({error: `GitHub did not give the artwork list (error ${reply.status}).`}, 502);
       } else {
         const tree = await reply.json();
-        const files = (tree.tree || []).filter(item => item.type === "blob" && art.pattern.test(item.path))
-          .map(item => item.path);
-        list = answer({files, version: tree.sha || ""});
+        const found = (tree.tree || []).filter(item => item.type === "blob" && art.pattern.test(item.path));
+        const files = found.map(item => item.path);
+        list = answer({files, version: tree.sha || "",
+                       ...(art.videos ? {items: found.map(({path, size, sha}) => ({path, size, sha}))} : {})});
       }
       list = new Response(list.body, list);
       list.headers.set("Cache-Control", "public, max-age=600");
@@ -172,6 +181,9 @@ async function artwork(request, env, url, context, art) {
   }
   const picture = new Response(reply.body, {headers: {
     "Content-Type": TYPES[path.split(".").pop().toLowerCase()], "Cache-Control": "public, max-age=86400"}});
+  if (art.videos) {
+    return picture;
+  }
   context.waitUntil(cache.put(request.url, picture.clone()));
   return picture;
 }

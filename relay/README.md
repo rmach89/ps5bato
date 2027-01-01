@@ -51,6 +51,8 @@ GitHub key is kept by Cloudflare as a secret and is never in the app or in this 
     step 1: add that repository to the selected ones, so it has *Issues*, *Read and write* there too. `SWITCH_REPOSITORY`
     (type *Text*) sends them somewhere else. The app asks `/switch/ready` first, and has its own limit of 5 logs a day per
     computer.
+14. **Omakasera's splash videos** come from the private `rmach89/batosplash`. Edit the token from step 1: add that repository
+    to the selected ones, with *Contents*, *Read-only*. `SPLASH_REPOSITORY` (type *Text*) takes them from somewhere else.
 
 **Changing `worker.js`:** start from the newest copy in this repository, keep every app in it, and commit it here whenever
 a new one is deployed. The copy here and the one running in Cloudflare should always be the same.

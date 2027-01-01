@@ -53,6 +53,8 @@ GitHub key is kept by Cloudflare as a secret and is never in the app or in this 
     computer.
 14. **Omakasera's splash videos** come from the private `rmach89/batosplash`. Edit the token from step 1: add that repository
     to the selected ones, with *Contents*, *Read-only*. `SPLASH_REPOSITORY` (type *Text*) takes them from somewhere else.
+15. **TPak2Game's cartridge pictures** come from the private `rmach89/tpak2game-artwork`. Edit the token from step 1: add that
+    repository to the selected ones, with *Contents*, *Read-only*. `TPAK_ARTWORK_REPOSITORY` (type *Text*) reads another one.
 
 **Changing `worker.js`:** start from the newest copy in this repository, keep every app in it, and commit it here whenever
 a new one is deployed. The copy here and the one running in Cloudflare should always be the same.

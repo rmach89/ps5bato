@@ -35,6 +35,8 @@
 // which sends a person's own ScreenScraper login, if any, in an Authorization: Basic header
 // and for Transfer Pak for Batocera, which gets its cartridge pictures there, at
 //   GET /transferpak/screenscraper/<page>   (with X-Transfer-Pak: screenscraper-1)
+// with the pictures that ScreenScraper lacks from the private repository rmach89/tpak2game-artwork, at
+//   GET /transferpak/artwork/list, GET /transferpak/artwork/file/<path>   (with X-Transfer-Pak: artwork-1)
 // and asks TheGamesDB for the AnyPS5 converter with the add-on's API key, which stays here:
 //   GET /ps5/thegamesdb/<path>?<TheGamesDB's own query, without apikey>   (with X-PS5-Batocera: thegamesdb-1)
 // and IGDB and RAWG the same way, with the add-on's keys:
@@ -51,6 +53,8 @@
 //   REPOSITORY          text, optional: where the AnyPS5 converter's logs go, rmach89/ps5bato when not set
 //   ARTWORK_REPOSITORY  text, optional: the artwork repository, rmach89/ps5bato-artwork when not set
 //   SWITCH2_ARTWORK_REPOSITORY  text, optional: Switch 2 artwork, rmach89/switch2artwork when not set
+//                       (give GITHUB_TOKEN Contents "Read-only" on it too)
+//   TPAK_ARTWORK_REPOSITORY  text, optional: TPak2Game's artwork, rmach89/tpak2game-artwork when not set
 //                       (give GITHUB_TOKEN Contents "Read-only" on it too)
 //   SWITCH2_REPOSITORY  text, optional: where Switch 2 logs go, rmach89/Switch-2-for-Batocera when not set
 //                       (give GITHUB_TOKEN Issues "Read and write" on it too)
@@ -111,6 +115,10 @@ const COLLECTIONS = {
   switch2: {prefix: "/switch2/artwork/", header: "X-Switch2-Batocera", who: "Switch 2 for Batocera",
             pattern: /^[A-Za-z0-9 _.,'&!()+-]+\/[A-Za-z0-9_.-]+\.(png|jpe?g|webp|mp4)$/i,
             repository: env => env.SWITCH2_ARTWORK_REPOSITORY || "rmach89/switch2artwork"},
+  // TPak2Game's cartridge pictures: a folder per console, then one per game, named after its title
+  transferpak: {prefix: "/transferpak/artwork/", header: "X-Transfer-Pak", who: "TPak2Game",
+                pattern: /^(n64|gb|gbc)\/(?!\.)[A-Za-z0-9 _.,'&!()+-]+\/[A-Za-z0-9_-]+\.(png|jpe?g)$/i,
+                repository: env => env.TPAK_ARTWORK_REPOSITORY || "rmach89/tpak2game-artwork"},
   // Omakasera's splash videos, all in the top folder. They're up to 76 MB, so each goes straight through instead of into
   // the cache, and the list says how big each one is and its SHA, for the app to check
   splash: {prefix: "/omakasera/splash/", header: "X-Omakasera", who: "Omakasera", pattern: /^[^\/\\.][^\/\\]*\.mp4$/i, videos: true,
